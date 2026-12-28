@@ -148,6 +148,36 @@ static void managed_sessions(const fs::path& root) {
 }
 
 
+// Core waits for the engine once per batch, not once per part, and never for RAM.
+static void copied_parts(const fs::path& root) {
+    using namespace strata::core;
+    constexpr size_t batch = CopiedParts::batch, quarter = batch / 4;
+    const auto file = (root / "copied-parts").string();
+    {
+        auto map = SessionImageProvider::map_file(file, 2 * batch, true);
+        CHECK(map);
+        std::fill_n(map.get(), 2 * batch, uint8_t(7));
+        int waits = 0;
+        auto wait = [&] { ++waits; };
+        CopiedParts ram;
+        ram(map.get(), 2 * batch, wait);
+        CHECK(waits == 0);
+        CopiedParts saved{true, true};
+        for (size_t at = 0; at < batch; at += quarter) {
+            CHECK(waits == 0);
+            saved(map.get() + at, quarter, wait);
+        }
+        CHECK(waits == 1);
+        saved(map.get() + batch, 0, wait);
+        saved(map.get() + batch, quarter, wait);
+        CHECK(waits == 1);
+        saved(map.get() + batch + 2 * quarter, quarter, wait); // a gap closes the open run
+        CHECK(waits == 2);
+        CHECK(std::all_of(map.get(), map.get() + 2 * batch, [](uint8_t x) { return x == 7; }));
+    }
+    fs::remove(file);
+}
+
 static void direct_sessions(const fs::path& root) {
     using namespace strata::core;
     using Sessions = UnifiedSessionCache<int, int>;
@@ -156,7 +186,7 @@ static void direct_sessions(const fs::path& root) {
     SessionCacheOptions options{1, root.string(), 6, 0};
     Sessions::Tokens ids(1025, 1);
     size_t bytes = 0;
-    int captures = 0;
+    int captures = 0, mapped_saves = 0, mapped_restores = 0;
     Sessions::Callbacks cb;
     cb.key = [](auto) { return Sessions::Key{}; };
     auto live = [&] { return Sessions::View{&ids, ids.front()}; };
@@ -164,10 +194,18 @@ static void direct_sessions(const fs::path& root) {
     cb.size = [&](auto v) { return Sessions::Size{bytes, 0, {uint64_t(v.state)}}; };
     cb.capture = [&](auto v, uint8_t* dst) {
         ++captures;
-        std::fill_n(dst, bytes, v.state);
+        // A backend reports the finished parts while it writes the rest.
+        mapped_saves += v.copied.mapped && v.copied.written;
+        const size_t half = bytes / 2;
+        std::fill_n(dst, half, v.state);
+        v.copied(dst, half, [] {});
+        std::fill_n(dst + half, bytes - half, v.state);
+        v.copied(dst + half, bytes - half, [] {});
         return v.state != 3;
     };
     cb.restore = [&](auto v, const uint8_t* src) {
+        mapped_restores += v.copied.mapped && !v.copied.written;
+        v.copied(src, bytes / 2, [] {});
         CHECK(std::all_of(src, src + bytes, [&](auto x) { return x == v.state; }));
         ids = *v.ids;
     };
@@ -187,6 +225,7 @@ static void direct_sessions(const fs::path& root) {
         CHECK(ids == Sessions::Tokens(217000, 1));
         CHECK(sessions.get(2, live()));
         CHECK(ids == Sessions::Tokens(1025, 2));
+        CHECK(mapped_saves >= 2 && mapped_restores == 2);
         sessions.clear();
     }
     for (bytes = 512 << 10; bytes <= (2 << 20); bytes *= 4) {
@@ -483,6 +522,7 @@ int main(int argc, char** argv) {
     // what fits, including its 1 MiB transient reservation.
     using namespace strata::core;
     managed_sessions(root);
+    copied_parts(root);
     direct_sessions(root);
     for (size_t capacity : {0, 1, 2}) {
         SessionSnapshots snapshots({1, 2});

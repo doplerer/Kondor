@@ -147,9 +147,9 @@ more tokens than the live checkpoint and its pictures match.
 NCX stores DSA KV rows in the opaque payload. The descriptor keeps
 GDP recurrent checkpoints, token IDs, image signatures, previous hidden states
 and the MTP ring. The RAM/SSD policy stays in the shared cache.
-GDP payload streaming, mapped-page reclamation and the newer checksum format
-are intentionally separate follow-up optimizations, not part of this baseline.
-
+An adapter reports each part it has copied through `View::copied`. For mapped
+files, Core then waits for the GPU and lets the OS reclaim the finished parts,
+64 MiB or more at a time.
 The v0.2.48 rebase retains the upstream native RAM parking path for concurrent
 slots and multi-device NCX. The shared adapter is enabled on single-stream,
 single-device NCX only until those new payloads are adapted.

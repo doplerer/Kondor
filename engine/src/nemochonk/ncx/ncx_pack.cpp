@@ -242,7 +242,9 @@ struct RawReader {
 // P27 Windows parallel multi-handle reader: calling ReadFile concurrently on a single synchronous HANDLE
 // serializes inside the NT kernel file-object lock. Acquire an exclusive HANDLE per reader thread from
 // Pack::win_pool (opened with FILE_FLAG_SEQUENTIAL_SCAN) and return it on exit.
-static bool win_pread_handle(const Pack* p, HANDLE hf, void* dst, uint64_t off, uint64_t n) {
+struct WinHandleLease;
+static HANDLE win_cached_handle(WinHandleLease& lease);
+static bool win_pread_handle(const Pack* p, WinHandleLease& lease, void* dst, uint64_t off, uint64_t n) {
     uint8_t* d = (uint8_t*)dst;
     if (p->win_raw != nullptr && n > 0 && off + n <= p->size) {
         static thread_local RawReader raw;
@@ -253,6 +255,7 @@ static bool win_pread_handle(const Pack* p, HANDLE hf, void* dst, uint64_t off, 
             d += take; off += take; n -= take;
         }
     }
+    const HANDLE hf = n > 0 ? win_cached_handle(lease) : INVALID_HANDLE_VALUE;
     while (n > 0) {
         const DWORD want = (DWORD)std::min<uint64_t>(n, 1ull << 30);
         OVERLAPPED ov = {};
@@ -271,7 +274,9 @@ struct WinHandleLease {
     const Pack* p;
     HANDLE hf = INVALID_HANDLE_VALUE;
     bool owned = false;
-    explicit WinHandleLease(const Pack* pack) : p(pack) {
+    // opened on first use: once the file went through the system cache, an open buffered handle keeps it there and slows the unbuffered reads
+    explicit WinHandleLease(const Pack* pack) : p(pack) {}
+    void open() {
         {
             std::lock_guard<std::mutex> lk(p->win_pool_mu);
             if (!p->win_pool.empty()) {
@@ -298,10 +303,14 @@ struct WinHandleLease {
         }
     }
 };
+static HANDLE win_cached_handle(WinHandleLease& lease) {
+    if (lease.hf == INVALID_HANDLE_VALUE) lease.open();
+    return lease.hf;
+}
 
 bool Pack::pread_all(void* dst, uint64_t off, uint64_t n) const {
     WinHandleLease lease(this);
-    return win_pread_handle(this, lease.hf, dst, off, n);
+    return win_pread_handle(this, lease, dst, off, n);
 }
 static void* anon_alloc(uint64_t n) { return ::VirtualAlloc(nullptr, (SIZE_T)n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); }
 static void anon_free(void* p, uint64_t) { if (p) ::VirtualFree(p, 0, MEM_RELEASE); }
@@ -327,11 +336,11 @@ bool Pack::pread_all(void* dst, uint64_t off, uint64_t n) const {
 bool Pack::pread_expert(const Expert& x, void* dst) const {
 #if defined(_WIN32)
     WinHandleLease lease(this);
-    if (!is_gguf) return win_pread_handle(this, lease.hf, dst, x.off, x.bytes);
+    if (!is_gguf) return win_pread_handle(this, lease, dst, x.off, x.bytes);
     uint8_t* d = (uint8_t*)dst;
-    if (!win_pread_handle(this, lease.hf, d, x.off, x.w1_raw_bytes)) return false;
+    if (!win_pread_handle(this, lease, d, x.off, x.w1_raw_bytes)) return false;
     if (x.w2off > x.w1_raw_bytes) std::memset(d + x.w1_raw_bytes, 0, x.w2off - x.w1_raw_bytes);
-    if (!win_pread_handle(this, lease.hf, d + x.w2off, x.w2_file_off, x.w2_raw_bytes)) return false;
+    if (!win_pread_handle(this, lease, d + x.w2off, x.w2_file_off, x.w2_raw_bytes)) return false;
     const uint32_t tail = x.w2off + x.w2_raw_bytes;
     if (x.bytes > tail) std::memset(d + tail, 0, x.bytes - tail);
     return true;

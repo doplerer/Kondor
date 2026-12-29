@@ -745,6 +745,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         {
             std::unique_lock<std::mutex> lk(q.mu);
             auto ready = [&]() { return !q.cmds.empty() || q.eof; };
+            const double t_idle = now_s();  // saving the conversations below is part of the pause
 #if __cplusplus >= 202002L
             while (sessions && options->conversation_spill_persist && options->conversation_spill_idle_s > 0 &&
                    !q.cv.wait_for(lk, std::chrono::seconds(options->conversation_spill_idle_s), ready)) {
@@ -754,7 +755,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 if (!more) break;
             }
 #endif
-            for (double t_idle = now_s(); e.xch.on && !e.xch_released() && (e.xch.idle_s > 0 || e.xch.floor_gib > 0);) {  // NCX_RAM_IDLE_S, NCX_RAM_FLOOR_GIB
+            for (; e.xch.on && !e.xch_released() && (e.xch.idle_s > 0 || e.xch.floor_gib > 0);) {  // NCX_RAM_IDLE_S, NCX_RAM_FLOOR_GIB
                 const double left = e.xch.idle_s > 0 ? e.xch.idle_s - (now_s() - t_idle) : 5.0;
                 if (q.cv.wait_for(lk, std::chrono::duration<double>(std::clamp(left, 0.05, 5.0)), ready)) break;
                 lk.unlock();

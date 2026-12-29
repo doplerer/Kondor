@@ -4439,6 +4439,7 @@ bool Engine::ensure_kv_for(int tokens) {
     const size_t eff_tokens = (size_t)std::min(max_ctx, tokens + 256);
     const size_t need_kv = kv_arena.bytes_needed(eff_tokens);
     if (need_kv > 0) {
+        c2_settle();  // the growth may take slots away from the pool (ncx_c2_step.inc)
 #if defined(STRATA_USE_HIP)
         const size_t margin = 256ull << 20;  // AMDKFD VMM page-table + BO headroom
 #else

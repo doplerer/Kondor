@@ -579,7 +579,8 @@ void rows_q80_m_avx512(const uint8_t* base, int nsb, int r0, int nrows, const Q8
 
 template <int M>
 void dispatch_iq_m_avx512(int code, const uint8_t* base, int nsb, int r0, int nrows, const Q8KBlk* const* qx, float* const* outs) {
-    if constexpr (M == 1) {
+    static const bool r4 = std::getenv("NCX_CPU_R4") && std::atoi(std::getenv("NCX_CPU_R4")) != 0;  // slower on a Ryzen 9 9950X3D: 16.0 against 14.2 ms per decode step
+    if constexpr (M == 1) if (r4) {
         switch (code) {
             case DC_IQ2_XXS: rows_iq_std_r4_avx512<DC_IQ2_XXS>(base, nsb, r0, nrows, qx[0], outs[0]); return;
             case DC_IQ2_XS:  rows_iq_std_r4_avx512<DC_IQ2_XS>(base, nsb, r0, nrows, qx[0], outs[0]); return;

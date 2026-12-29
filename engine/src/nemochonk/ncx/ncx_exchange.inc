@@ -587,6 +587,7 @@ void Engine::xch_check() {
     if (!x.on) return;
     static const bool want = std::getenv("NCX_EXCHANGE_CHECK") && std::atoi(std::getenv("NCX_EXCHANGE_CHECK")) != 0;
     if (!want) return;
+    c2_settle();  // the copies on their way enter the table
     CK(cudaStreamSynchronize(st));
     CK(cudaStreamSynchronize(stc));
     xch_drain();

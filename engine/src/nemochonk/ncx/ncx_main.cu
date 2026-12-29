@@ -3802,10 +3802,7 @@ void Engine::setup_experts() {
         }
         uint64_t budget = (uint64_t)(ram_budget_gib * 1073741824.0);
         const char* xv = std::getenv("NCX_EXCHANGE");
-        if (xv && std::atoi(xv) != 0 && !peer && !arch.integrated && budget > 0) {
-            if (pack.is_gguf && embed_t->synth_idx < 0 && pack.unmap()) { emb_rows = nullptr; emb_at.assign((size_t)VOCAB, -1); }
-            if (xch_alloc(ram_order, total_experts, budget)) budget = 0;
-        }
+        if (xv && std::atoi(xv) != 0 && !peer && !arch.integrated && budget > 0 && xch_alloc(ram_order, total_experts, budget)) budget = 0;
         if (budget > 0) {
             // Back off cleanly if cudaHostAlloc / cudaMallocHost fails at the initial budget (e.g. OS pin ceiling / RLIMIT_MEMLOCK).
             uint8_t* pin = nullptr;

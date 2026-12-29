@@ -54,8 +54,14 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
     x.base = xch_reserve(x.bytes);
     if (!x.base || !xch_commit(x.base, x.bytes)) {
         std::fprintf(stderr, "[ncx] exchange: cannot allocate %.2f GiB of RAM\n", x.bytes / 1073741824.0);
+#if defined(_WIN32)
+        if (x.base) ::VirtualFree(x.base, 0, MEM_RELEASE);
+#endif
+        x.base = nullptr;
+        x.bytes = 0;
         return false;
     }
+    if (pack.is_gguf && embed_t->synth_idx < 0 && pack.unmap()) { emb_rows = nullptr; emb_at.assign((size_t)VOCAB, -1); }
     std::sort(in.begin(), in.end(), [&](int a, int b) { return pack.experts[(size_t)a].off < pack.experts[(size_t)b].off; });
     const double t0 = now_s();
     std::atomic<bool> ok{true};

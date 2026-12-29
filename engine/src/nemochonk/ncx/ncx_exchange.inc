@@ -285,7 +285,7 @@ void Engine::xch_lists(bool all_cold) {
 void Engine::xch_begin(int rows) {
     Xch& x = xch;
     CK(cudaStreamSynchronize(stc));  // the background promotions of the step before have read their places
-    if (x.after_prefill) { xch_ring_stop(); x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
+    if (x.after_prefill) { xch_ring_stop(); x.hold = false; x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
     ++x.tok;
     if ((x.rows += rows) >= 2048) { for (float& v : x.score) v *= 0.5f; x.rows = 0; }
     for (size_t c = 0; c < x.sizes.size(); ++c) { x.miss_avg[c] = 0.9f * x.miss_avg[c] + 0.1f * (float)x.miss_now[c]; x.miss_now[c] = 0; }
@@ -310,6 +310,7 @@ void Engine::xch_step() {
 
 // A prefill is about to overwrite the borrowed slots: keep their experts in RAM, so that pp_end does not read them from the file.
 void Engine::xch_lend(const std::vector<PPEvict>& ev) {
+    xch.hold = false;  // a long prompt uses every expert several times: the sooner they are in RAM the better
     Xch& x = xch;
     if (!x.on) return;
     ++x.tok;
@@ -552,12 +553,14 @@ void Engine::xch_wake() {  // a request arrives: fill the missing blocks in the 
     x.next_block = 0;
     x.fill_left = (int)blocks.size();
     x.t_fill = now_s();
+    x.hold = true;
     int dev = 0;
     CK(cudaGetDevice(&dev));
     for (int k = 0; k < 16; ++k)
         x.fill.emplace_back([this, dev]() {
             Xch& x = xch;
             (void)cudaSetDevice(dev);
+            while (x.hold.load(std::memory_order_relaxed) && now_s() - x.t_fill < 1.0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             for (;;) {
                 const size_t i = x.next_block.fetch_add(1);
                 if (i >= x.todo_blocks.size()) return;

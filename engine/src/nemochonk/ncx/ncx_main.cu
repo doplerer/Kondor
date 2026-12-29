@@ -506,6 +506,7 @@ struct Xch {
     std::vector<std::thread> fill;
     std::atomic<size_t> next_block{0};
     std::atomic<int> n_ready{0};
+    std::atomic<bool> hold{false};       // the prompt reads its own experts first: the fill waits for its end, one second at most
     int fill_left = 0;
     std::mutex mu;
     ~Xch() { for (auto& t : fill) if (t.joinable()) t.join(); }

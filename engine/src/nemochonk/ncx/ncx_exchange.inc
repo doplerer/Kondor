@@ -282,11 +282,13 @@ void Engine::xch_lists(bool all_cold) {
 }
 
 // start of a decode step, once the host has the router ids of the first MoE layer
-void Engine::xch_begin(int rows) {
+// moving: experts whose copy to the card may still be running (ncx_c2_step.inc): their places are kept; null: wait for those copies
+void Engine::xch_begin(int rows, const std::vector<int>* moving) {
     Xch& x = xch;
-    CK(cudaStreamSynchronize(stc));  // the background promotions of the step before have read their places
+    if (!moving) CK(cudaStreamSynchronize(stc));  // the background promotions of the step before have read their places
     if (x.after_prefill) { xch_ring_stop(); x.hold = false; x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
     ++x.tok;
+    if (moving) for (int g : *moving) if (const int p = x.place_of[(size_t)g]; p >= 0) x.places[(size_t)p].tok = x.tok;
     if ((x.rows += rows) >= 2048) { for (float& v : x.score) v *= 0.5f; x.rows = 0; }
     for (size_t c = 0; c < x.sizes.size(); ++c) { x.miss_avg[c] = 0.9f * x.miss_avg[c] + 0.1f * (float)x.miss_now[c]; x.miss_now[c] = 0; }
     xch_integrate();

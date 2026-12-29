@@ -15,6 +15,7 @@
 //
 // From antchonk 0.3 by Makdok (https://github.com/Makdok/antchonk, MIT), adapted to Strata 0.2.44 and opened to .strata packs.
 //   NCX_BATCH=1       this path (off by default)
+//   The cache may be BF16 or Q8_0, and the experts may live under NCX_EXCHANGE=1 (one copy of each in RAM or on the card, the rest in the file)
 //   NCX_C2_BUDGET=n   promotions per token (default 64; NCX_PROMO_BUDGET=0 stops them on both paths)
 //   NCX_C2_TIME=1     where the time of a token goes, every 256 tokens or 64 windows; 2: the time of each graph alone on the card (slows the tokens down)
 struct Engine::C2Step {
@@ -56,7 +57,7 @@ bool Engine::c2_ready(int M) {
     if (!wanted || tier.full || tier.direct_pin || peer || !cpool || !cpu_experts_on || !early_on || !d_tab_all || !stc || tier.nhot_active <= 0) return false;
     if (pp_on || img_active || prof || record_hist != (M > 1) || tap_cb || sub_cb || !taps_dir.empty() || f16tc) return false;
     if (M < 1 || M > ncx::c2::ROWS || M > Tmax || M > logit_rows || idx_scores_elems < (size_t)M * (((size_t)max_ctx + 3) & ~(size_t)3)) return false;
-    if (kv_type != NcKvType::BF16 || (((size_t)M * emb_row_bytes + 15) & ~(size_t)15) > (size_t)ncx::c2::EMB_MAX || split_slots_cap < (size_t)M * 32 || !d_split_o || !d_split_ml || !d_idx_scores)
+    if ((kv_type != NcKvType::BF16 && kv_type != NcKvType::Q8_0) || (((size_t)M * emb_row_bytes + 15) & ~(size_t)15) > (size_t)ncx::c2::EMB_MAX || split_slots_cap < (size_t)M * 32 || !d_split_o || !d_split_ml || !d_idx_scores)
         return false;
     if (M > 1 && !(pos + 1 > DSA_TOPK || pos + M <= DSA_TOPK)) return false;  // every row of a window reads the cache in the same way
     if (c2) {
@@ -110,7 +111,7 @@ void Engine::c2_mixer(Layer& l, bool sel, int M) {
     const ncx::c2::Dev* dev = c2->dev;
     dsa_in(d, M);
     nc_layernorm_bf16(d_idx_k, d.kn_w, d.kn_b, d_idx_kn, M, IDX_HD, DSA_EPS, st);
-    ncx::c2::launch_dsa_append(d_dsa_k, d_dsa_v, d_idx_kn, (bf16*)d.kc, (bf16*)d.vc, d.ikc, dev, M, st);
+    ncx::c2::launch_dsa_append(d_dsa_k, d_dsa_v, d_idx_kn, d.kc, d.vc, kv_type == NcKvType::Q8_0, d.ikc, dev, M, st);
     if (sel) {
         const size_t stride = ((size_t)max_ctx + 3) & ~(size_t)3;
         bf16_linear(d_normed, d.idx_wp, d_idx_w, M, IDX_HEADS, H);
@@ -119,7 +120,7 @@ void Engine::c2_mixer(Layer& l, bool sel, int M) {
         ncx::c2::launch_dsa_scores(d_idx_q, d_idx_w, d.ikc, d_idx_scores, stride, dev, IDX_HEADS, M, st);
         ncx::c2::launch_dsa_topk(d_idx_scores, stride, d_idx_topk, dev, DSA_TOPK, M, st);
     }
-    ncx::c2::launch_dsa_attention(d_dsa_q, (const bf16*)d.kc, (const bf16*)d.vc, sel ? d_idx_topk : nullptr, DSA_TOPK, d_dsa_o, d_split_o, d_split_ml, dev, M, st);
+    ncx::c2::launch_dsa_attention(d_dsa_q, d.kc, d.vc, kv_type == NcKvType::Q8_0, sel ? d_idx_topk : nullptr, DSA_TOPK, d_dsa_o, d_split_o, d_split_ml, dev, M, st);
     qlin_write(d.wo, d_dsa_o, M, false, l.a_write, l.a_ret, d_mixer, nullptr);
 }
 
@@ -242,7 +243,18 @@ void Engine::c2_settle() {
     c2_land(true);
     for (int g : c2->changed) tab_dirty[(size_t)(g / NEXP)] = 1;
     c2->changed.clear();
+    if (c2->synced) vlru.rebuild(tier.nhot_active, tier.slot_cap, tier.slot_g, tier.last);
     c2->synced = false;
+}
+
+void Engine::c2_drop_graphs() {
+    if (!c2) return;
+    c2_settle();
+    for (auto& rows : c2->graphs)
+        for (auto& v : rows) {
+            for (cudaGraphExec_t g : v) CK(cudaGraphExecDestroy(g));
+            v.clear();
+        }
 }
 
 void Engine::c2_places() {
@@ -279,7 +291,8 @@ void Engine::c2_promote(uint64_t clock0) {
     auto density = [&](int g) { return worth(g) / (float)pack.experts[(size_t)g].bytes; };
     static const float min_uses = std::getenv("NCX_C2_MIN_USES") ? (float)std::atof(std::getenv("NCX_C2_MIN_USES")) : 2.0f;
     auto& cand = c.missed;
-    cand.erase(std::remove_if(cand.begin(), cand.end(), [&](int g) { return worth(g) < min_uses || c.inflight[(size_t)g] || tier.res[(size_t)g] >= 0; }), cand.end());  // absent for this token, yet already on its way
+    cand.erase(std::remove_if(cand.begin(), cand.end(), [&](int g) { return worth(g) < min_uses || c.inflight[(size_t)g] || tier.res[(size_t)g] >= 0 ||
+                                                                  (xch.on && source_home(g) == HOME_PACK); }), cand.end());  // absent for this token, yet already on its way
     const size_t k = std::min<size_t>(cand.size(), (size_t)c.budget);
     std::partial_sort(cand.begin(), cand.begin() + (std::ptrdiff_t)k, cand.end(), [&](int a, int b) { return density(a) > density(b); });
     C2Step::Batch b{};
@@ -345,7 +358,9 @@ void Engine::c2_forward(const int* ids, int M) {
     c.in->pos = pos;
     c.in->seq = seq;
     c.in->emb_bytes = (int32_t)((emb_row_bytes * (size_t)M + 15) & ~(size_t)15);  // the card copies 16 bytes at a time
-    for (int r = 0; r < M; ++r) std::memcpy(c.in->emb + (size_t)r * emb_row_bytes, emb_host.data() + (size_t)ids[r] * emb_row_bytes, emb_row_bytes);
+    if (!emb_rows) emb_read(ids, M);
+    for (int r = 0; r < M; ++r)
+        std::memcpy(c.in->emb + (size_t)r * emb_row_bytes, emb_rows ? emb_rows + (size_t)ids[r] * emb_row_bytes : emb_cache.data() + (size_t)emb_at[(size_t)ids[r]] * emb_row_bytes, emb_row_bytes);
     if ((heat_rows += M) >= 64) { for (float& h : tier.heat) h *= 0.75f; heat_rows = 0; }
     c.missed.clear();
     const uint64_t clock0 = tier.clock;
@@ -358,17 +373,28 @@ void Engine::c2_forward(const int* ids, int M) {
         CK(cudaGraphLaunch(gs[(size_t)m], st));
         (void)cudaStreamQuery(st);  // Windows: hands the work to the card now
         const double tb = c.timing ? now_s() : 0;
+        if (xch.on) {  // while the card runs the graph: the saves of the exchange (ncx_exchange.inc)
+            if (m == 0) {
+                xch.decode = true;
+                std::vector<int> moving;
+                for (const auto& b : c.batches) for (const auto& [g, s] : b.mv) moving.push_back(g);
+                xch_begin(M, &moving);
+            }
+            xch_step();
+        }
         const ncx::c2::Pub& pub = c.pub[m];
         c2_wait(&pub.flag, seq);
         const double tc = c.timing ? now_s() : 0;
         if (c.slices) { CK(cudaStreamSynchronize(st)); c.s_pre[(size_t)m] += tc - ta; c.s_post[(size_t)m] += now_s() - tc; }
         const int slot = L[(size_t)c.moe[(size_t)m]].moe_slot, base_g = slot * NEXP;
         int32_t* row = c.src[m].row;
-        int nj = 0;
+        int nj = 0, sent = 0;
+        int job_g[ncx::c2::ROWS * TOPK];
         const size_t first_missed = c.missed.size();
         for (int p = 0; p < np; ++p) {
             const int g = base_g + pub.ids[p];
             tier.heat[(size_t)g] += 1.0f;
+            if (xch.on) xch.score[(size_t)g] += 1.0f;
             if (c.on[(size_t)g]) {
                 row[p] = -1;
                 tier.last[(size_t)tier.res[(size_t)g]] = tier.clock++;
@@ -377,14 +403,33 @@ void Engine::c2_forward(const int* ids, int M) {
             }
             const ncx::Expert& x = pack.experts[(size_t)g];
             const TierHome home = source_home(g);
-            if (home == HOME_PACK) {
+            const uint8_t *slab = nullptr, *w2 = nullptr;
+            const std::atomic<int>* left = nullptr;
+            if (xch.on) {
+                int o = sent;
+                while (o < nj && job_g[o] != g) ++o;
+                if (o < nj) { slab = c.jobs[o].slab; left = c.jobs[o].left; }  // another row of the window uses it too
+                else {
+                    if (xch.n_rd == Xch::NBOUNCE) {  // no buffer left for one more read
+                        cpool->submit(c.jobs + sent, nj - sent);
+                        cpool->wait();
+                        xch_reads_done();
+                        sent = nj;
+                    }
+                    slab = xch_cpu(g, &left);
+                }
+                job_g[nj] = g;
+            } else if (home == HOME_PACK) {
                 ++tier.ssd_reads;
                 ncx_prefetch_mmap(pack.map + x.off, x.w1_raw_bytes);
                 ncx_prefetch_mmap(pack.map + x.w2_file_off, x.w2_raw_bytes);
-            }
+                slab = pack.map + x.off;
+                w2 = pack.map + x.w2_file_off;
+            } else slab = home == HOME_PINNED ? tier.h_pin + tier.pin_off[(size_t)g] : tier.h_pageable.data() + tier.pageable_off[(size_t)g];
             ncx::NcxCpuExpertJob& j = c.jobs[nj];
-            j.slab = home == HOME_PINNED ? tier.h_pin + tier.pin_off[(size_t)g] : home == HOME_PAGEABLE ? tier.h_pageable.data() + tier.pageable_off[(size_t)g] : pack.map + x.off;
-            j.w2_ptr = home == HOME_PACK ? pack.map + x.w2_file_off : nullptr;
+            j.slab = slab;
+            j.left = left;
+            j.w2_ptr = w2;
             j.w2off = h_tab_meta[(size_t)g].w2off;
             j.c1 = h_tab_meta[(size_t)g].c1;
             j.c2 = h_tab_meta[(size_t)g].c2;
@@ -397,7 +442,8 @@ void Engine::c2_forward(const int* ids, int M) {
         }
         tier.misses += (uint64_t)nj;
         tier.cpu_expert_calls += (uint64_t)nj;
-        if (nj) { cpool->submit(c.jobs, nj); cpool->wait(); }
+        if (nj > sent) { cpool->submit(c.jobs + sent, nj - sent); cpool->wait(); }
+        if (xch.on) xch_reads_done();
         if (c.timing) {
             const double td = now_s();
             tt.launch += tb - ta;

@@ -96,6 +96,29 @@ __global__ void k_dsa_append(const bf16* __restrict__ k, const bf16* __restrict_
     if (tid < 128) ikc[pos * 128 + tid] = ik[r * 128 + tid];
 }
 
+// The Q8_0 cache: a row is 8 blocks of 34 bytes (a half scale, then 32 int8).  Same rounding as k_kv_cache_append_q8_0 (nc_kernels.cu)
+constexpr int Q8_ROW = 272;
+__global__ void k_dsa_append_q8(const bf16* __restrict__ k, const bf16* __restrict__ v, const bf16* __restrict__ ik, uint8_t* __restrict__ kc, uint8_t* __restrict__ vc,
+                                bf16* __restrict__ ikc, const Dev* __restrict__ dev) {
+    ncpdl::wait();
+    const int tid = threadIdx.x, lane = tid & 31, blk = tid >> 5, r = blockIdx.x;  // 256
+    const int64_t pos = dev[r].pos;
+    auto put = [&](const bf16* src, uint8_t* cache) {
+        const float x = __bfloat162float(src[r * 256 + tid]);
+        float amax = fabsf(x);
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, off));
+        const float d = amax * (1.0f / 127.0f), id = (amax > 0.0f) ? (127.0f / amax) : 0.0f;
+        const int n = max(-127, min(127, __float2int_rn(x * id)));
+        uint8_t* dst = cache + pos * Q8_ROW + blk * 34;
+        if (lane == 0) *reinterpret_cast<uint16_t*>(dst) = __half_as_ushort(__float2half(d));
+        dst[2 + lane] = (uint8_t)(int8_t)n;
+    };
+    put(k, kc);
+    put(v, vc);
+    if (tid < 128) ikc[pos * 128 + tid] = ik[r * 128 + tid];
+}
+
 // k_dsa_indexer_scores_vec with a fixed number of blocks: each one goes through the keys by steps of gridDim.x * 8
 __global__ void __launch_bounds__(128, 8) k_dsa_scores(const bf16* __restrict__ q, const bf16* __restrict__ w, const bf16* __restrict__ ikc, float* __restrict__ scores, size_t stride,
                                                        const Dev* __restrict__ dev, int heads, float w_scale) {
@@ -303,7 +326,21 @@ __global__ void __launch_bounds__(256, 4) k_dsa_topk(const float* __restrict__ s
 constexpr int SPLITS = 32;
 
 // k_mqa_attn_mqa16<BF16>: 16 heads x 256, one block per split of the rows of the cache
-__global__ void __launch_bounds__(512, 2) k_dsa_attn(const bf16* __restrict__ q, const bf16* __restrict__ kc, const bf16* __restrict__ vc, const int32_t* __restrict__ sel, int topk,
+struct F8 { float2 a, b, c, d; };
+template <bool Q8>
+__device__ __forceinline__ F8 row8(const uint4* row, int lane) {  // the 8 values of a lane
+    if constexpr (Q8) {
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(row) + (lane >> 2) * 34;
+        const float d = __half2float(__ushort_as_half(*reinterpret_cast<const uint16_t*>(b)));
+        const int8_t* n = reinterpret_cast<const int8_t*>(b + 2 + ((lane & 3) << 3));
+        return {make_float2(d * n[0], d * n[1]), make_float2(d * n[2], d * n[3]), make_float2(d * n[4], d * n[5]), make_float2(d * n[6], d * n[7])};
+    } else {
+        const uint4 r = row[lane];
+        return {up2(r.x), up2(r.y), up2(r.z), up2(r.w)};
+    }
+}
+template <bool Q8>
+__global__ void __launch_bounds__(512, 2) k_dsa_attn(const bf16* __restrict__ q, const void* __restrict__ kc, const void* __restrict__ vc, const int32_t* __restrict__ sel, int topk,
                                                      float* __restrict__ part_o, float* __restrict__ part_ml, const Dev* __restrict__ dev) {
     ncpdl::wait();
     const int sp = blockIdx.x, row = blockIdx.y, tid = threadIdx.x, h = tid >> 5, lane = tid & 31;
@@ -314,8 +351,9 @@ __global__ void __launch_bounds__(512, 2) k_dsa_attn(const bf16* __restrict__ q,
     part_ml += (size_t)row * (16 * SPLITS * 2);
     const int chunk = (kv_len + SPLITS - 1) / SPLITS;
     const int i0 = sp * chunk, i1 = min(i0 + chunk, kv_len);
-    __shared__ uint4 s_k[8][32];
-    __shared__ uint4 s_v[8][32];
+    constexpr int ROW = Q8 ? Q8_ROW : 512, U4 = ROW / 16;
+    __shared__ uint4 s_k[8][Q8 ? 18 : 32];
+    __shared__ uint4 s_v[8][Q8 ? 18 : 32];
     const float scale = 1.0f / 16.0f;  // 1 / sqrt(256)
     const uint4 qb = reinterpret_cast<const uint4*>(q + (int64_t)h * 256)[lane];
     const float2 q01 = up2(qb.x), q23 = up2(qb.y), q45 = up2(qb.z), q67 = up2(qb.w);
@@ -328,8 +366,8 @@ __global__ void __launch_bounds__(512, 2) k_dsa_attn(const bf16* __restrict__ q,
         const int cnt = min(8, i1 - base);
         if (ld_tk < cnt) {
             const int p = sel ? sel[base + ld_tk] : base + ld_tk;
-            if (p >= 0) {
-                const uint4 r = reinterpret_cast<const uint4*>((is_v ? vc : kc) + (int64_t)p * 256)[lane];
+            if (p >= 0 && lane < U4) {
+                const uint4 r = reinterpret_cast<const uint4*>(static_cast<const uint8_t*>(is_v ? vc : kc) + (int64_t)p * ROW)[lane];
                 if (is_v) s_v[ld_tk][lane] = r; else s_k[ld_tk][lane] = r;
             }
         }
@@ -338,8 +376,7 @@ __global__ void __launch_bounds__(512, 2) k_dsa_attn(const bf16* __restrict__ q,
         for (int tk = 0; tk < cnt; ++tk) {
             const int p = sel ? sel[base + tk] : base + tk;
             if (p < 0) continue;
-            const uint4 kb = s_k[tk][lane];
-            const float2 k01 = up2(kb.x), k23 = up2(kb.y), k45 = up2(kb.z), k67 = up2(kb.w);
+            const auto [k01, k23, k45, k67] = row8<Q8>(s_k[tk], lane);
             float dot = q0 * k01.x + q1 * k01.y
                       + q2 * k23.x + q3 * k23.y
                       + q4 * k45.x + q5 * k45.y
@@ -348,8 +385,7 @@ __global__ void __launch_bounds__(512, 2) k_dsa_attn(const bf16* __restrict__ q,
             const float new_max = fmaxf(m_max, qk);
             const float alpha = (m_max == -FLT_MAX) ? 0.0f : __expf(m_max - new_max);
             const float pr = __expf(qk - new_max);
-            const uint4 vb = s_v[tk][lane];
-            const float2 v01 = up2(vb.x), v23 = up2(vb.y), v45 = up2(vb.z), v67 = up2(vb.w);
+            const auto [v01, v23, v45, v67] = row8<Q8>(s_v[tk], lane);
             a0 = fmaf(a0, alpha, pr * v01.x);
             a1 = fmaf(a1, alpha, pr * v01.y);
             a2 = fmaf(a2, alpha, pr * v23.x);
@@ -406,8 +442,9 @@ void launch_publish(const int32_t* ids, const bf16* z, const Dev* dev, Pub* out,
 void launch_sum(const Src* src, const float* y, const float* y_host, const float* wts, bf16* out, int rows, cudaStream_t st) {
     ncpdl::launch(k_sum, dim3(rows), dim3(LATENT / 4), 0, st, src, y, y_host, wts, out);
 }
-void launch_dsa_append(const bf16* k, const bf16* v, const bf16* ik, bf16* kc, bf16* vc, bf16* ikc, const Dev* dev, int rows, cudaStream_t st) {
-    ncpdl::launch(k_dsa_append, dim3(rows), dim3(256), 0, st, k, v, ik, kc, vc, ikc, dev);
+void launch_dsa_append(const bf16* k, const bf16* v, const bf16* ik, void* kc, void* vc, bool q8, bf16* ikc, const Dev* dev, int rows, cudaStream_t st) {
+    if (q8) ncpdl::launch(k_dsa_append_q8, dim3(rows), dim3(256), 0, st, k, v, ik, (uint8_t*)kc, (uint8_t*)vc, ikc, dev);
+    else ncpdl::launch(k_dsa_append, dim3(rows), dim3(256), 0, st, k, v, ik, (bf16*)kc, (bf16*)vc, ikc, dev);
 }
 void launch_dsa_scores(const bf16* q, const bf16* w, const bf16* ikc, float* scores, size_t stride, const Dev* dev, int heads, int rows, cudaStream_t st) {
     ncpdl::launch(k_dsa_scores, dim3(480, rows), dim3(128), 0, st, q, w, ikc, scores, stride, dev, heads, 1.0f / sqrtf((float)(128 * heads)));
@@ -415,8 +452,8 @@ void launch_dsa_scores(const bf16* q, const bf16* w, const bf16* ikc, float* sco
 void launch_dsa_topk(const float* scores, size_t stride, int32_t* out, const Dev* dev, int topk, int rows, cudaStream_t st) {
     ncpdl::launch(k_dsa_topk, dim3(rows), dim3(256), 0, st, scores, stride, out, dev, topk);
 }
-void launch_dsa_attention(const bf16* q, const bf16* kc, const bf16* vc, const int32_t* sel, int topk, bf16* out, float* part_o, float* part_ml, const Dev* dev, int rows, cudaStream_t st) {
-    ncpdl::launch(k_dsa_attn, dim3(SPLITS, rows), dim3(512), 0, st, q, kc, vc, sel, topk, part_o, part_ml, dev);
+void launch_dsa_attention(const bf16* q, const void* kc, const void* vc, bool q8, const int32_t* sel, int topk, bf16* out, float* part_o, float* part_ml, const Dev* dev, int rows, cudaStream_t st) {
+    ncpdl::launch(q8 ? k_dsa_attn<true> : k_dsa_attn<false>, dim3(SPLITS, rows), dim3(512), 0, st, q, kc, vc, sel, topk, part_o, part_ml, dev);
     ncpdl::launch(k_dsa_merge, dim3(16, rows), dim3(256), 0, st, part_o, part_ml, out);
 }
 

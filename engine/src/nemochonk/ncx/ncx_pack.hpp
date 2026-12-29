@@ -111,6 +111,7 @@ struct Pack {
     const uint8_t* map = nullptr;
     uint64_t size = 0;
     int fd = -1;
+    void* win_raw = nullptr;   // Windows, NCX_EXCHANGE=1: a second handle for concurrent reads that skip the system file cache
     void* win_file = nullptr;  // Windows: primary file HANDLE and mapping HANDLE (unused on POSIX)
     void* win_map = nullptr;
     mutable std::mutex win_pool_mu;         // P27: per-thread exclusive Windows read HANDLE pool
@@ -146,6 +147,9 @@ struct Pack {
         if (sec1buf && t.off >= sec_off[1] && t.off + t.bytes <= sec_off[1] + sec_len[1]) return sec1buf + (t.off - sec_off[1]);
         return map + t.off;
     }
+    // Windows: a mapped file makes the unbuffered reads of the same file run one at a time (3.7 instead of 7 GB/s on a PCIe 4 SSD),
+    // also after the view is closed, until every other buffered handle is. Drops them all; ptr() is not valid afterwards. False: still mapped.
+    bool unmap();
     bool read_sec1(std::string& err, int threads = 4);
     void release_sec1();
     // read [off, off+n) of the file with pread (sequential/large requests, no page-fault storm)

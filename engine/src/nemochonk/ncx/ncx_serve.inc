@@ -708,7 +708,16 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         std::string line;
         {
             std::unique_lock<std::mutex> lk(q.mu);
-            q.cv.wait(lk, [&]() { return !q.cmds.empty() || q.eof; });
+            auto ready = [&]() { return !q.cmds.empty() || q.eof; };
+            for (double t_idle = now_s(); e.xch.on && !e.xch_released() && (e.xch.idle_s > 0 || e.xch.floor_gib > 0);) {  // NCX_RAM_IDLE_S, NCX_RAM_FLOOR_GIB
+                const double left = e.xch.idle_s > 0 ? e.xch.idle_s - (now_s() - t_idle) : 5.0;
+                if (q.cv.wait_for(lk, std::chrono::duration<double>(std::clamp(left, 0.05, 5.0)), ready)) break;
+                lk.unlock();
+                if (e.xch.idle_s > 0 && now_s() - t_idle >= e.xch.idle_s) e.xch_release(INT_MAX, "idle");
+                else if (e.xch.floor_gib > 0) e.xch_pressure();
+                lk.lock();
+            }
+            q.cv.wait(lk, ready);
             if (q.cmds.empty()) break;
             line = q.cmds.front();
             q.cmds.pop_front();
@@ -716,6 +725,8 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         if (line == "QUIT" || line == "EXIT") break;
         if (line.rfind("GEN ", 0) != 0) continue;
         const uint64_t gen_no = ++gen_seq;
+        e.xch_wake();
+        const uint64_t xh = e.tier.hits, xm = e.tier.misses, xf = e.tier.ssd_reads, xs = e.xch.n_saved, xk = e.xch.n_kept;
         auto stop_req = [&]() { return q.stop_for.load() >= gen_no; };
         std::istringstream iss(line.substr(4));
         int max_new = 128;
@@ -1362,6 +1373,10 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             std::fprintf(stderr, "[ncx] spec: pred %llu/%llu accepted, lookup %llu/%llu accepted, %d tokens in %.0f ms\n", pred_accepted, pred_drafted, look_accepted, look_drafted,
                          gen_cnt, tg_ms);
         std::fflush(stdout);
+        if (e.xch.on)
+            std::fprintf(stderr, "[ncx] exchange: hits %llu, misses %llu, read from the file %llu (kept in RAM %llu), saved to RAM %llu\n", (unsigned long long)(e.tier.hits - xh),
+                         (unsigned long long)(e.tier.misses - xm), (unsigned long long)(e.tier.ssd_reads - xf), (unsigned long long)(e.xch.n_kept - xk), (unsigned long long)(e.xch.n_saved - xs));
+        e.xch_check();
     }
     rd.detach();
     return 0;

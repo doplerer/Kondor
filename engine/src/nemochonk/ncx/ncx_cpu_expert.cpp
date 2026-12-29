@@ -263,6 +263,7 @@ struct NcxCpuExpertPool::Impl {
         const int M = ulen[(size_t)u];
         const int* mj = mem.data() + ustart[(size_t)u];
         const NcxCpuExpertJob& j0 = jobs[mj[0]];
+        if (j0.left) for (unsigned w = 0; j0.left->load(std::memory_order_acquire) > 0;) wait_backoff(w);
         // W1 inputs; a null x1 (whole-unit layout) means: H z is computed here, in the worker
         alignas(64) float zl[UMAX][W1_COLS];
         const float* xs[UMAX];
@@ -461,7 +462,10 @@ void NcxCpuExpertPool::submit(const NcxCpuExpertJob* jobs, int n) {
     if (I.group && !I.use_q && n > 1) {
         I.sortbuf.resize((size_t)n);
         for (int j = 0; j < n; ++j) I.sortbuf[(size_t)j] = {jobs[j].slab, j};
-        std::sort(I.sortbuf.begin(), I.sortbuf.end());
+        std::sort(I.sortbuf.begin(), I.sortbuf.end(), [&](const auto& a, const auto& b) {  // slabs that are still being read go last
+            const bool ra = jobs[a.second].left != nullptr, rb = jobs[b.second].left != nullptr;
+            return ra != rb ? rb : a < b;
+        });
         for (int j = 0; j < n; ++j) {
             const bool same = j > 0 && I.sortbuf[(size_t)j].first == I.sortbuf[(size_t)j - 1].first && I.ulen.back() < Impl::UMAX;
             if (!same) { I.ustart.push_back(j); I.ulen.push_back(0); }

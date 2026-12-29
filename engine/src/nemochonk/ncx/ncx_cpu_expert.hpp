@@ -8,6 +8,7 @@
 // Codecs: 7 = S2_E8P, 3 = S3_K, 9 = MXFP4 (others: 4 = S4_K, 6 = S6_K, 8 = S8_K via the scalar path).
 // Activations stay float (no int8 quantisation). Plain C++20, no CUDA, no pack headers.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
@@ -22,6 +23,7 @@ struct NcxCpuExpertJob {
     const float* zh;      // [768] H-transformed copy, may be null (then computed here)
     float* y;             // [768] out (not scaled by the router weight)
     const uint8_t* w2_ptr = nullptr;
+    const std::atomic<int>* left = nullptr;  // non-null: the slab is still being read; its bytes are there once *left <= 0
 };
 
 class NcxCpuExpertPool {

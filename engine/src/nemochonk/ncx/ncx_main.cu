@@ -616,7 +616,10 @@ struct Engine {
     std::vector<Layer> L;
     QLin lm_head;
     bf16 *final_norm = nullptr, *ones768 = nullptr;
-    const uint8_t* emb_rows = nullptr;  // embedding table inside the mapped pack
+    const uint8_t* emb_rows = nullptr;  // embedding table inside the mapped pack; null once the pack is unmapped: the rows used so far are in emb_cache
+    std::vector<uint8_t> emb_cache;
+    std::vector<int> emb_at;            // token -> row of emb_cache (-1 not read yet)
+    void emb_read(const int* ids, int T);
     const ncx::Tensor* embed_t = nullptr;  // embedding rows are decoded on demand (host gather -> GPU decode)
     uint8_t *h_emb_raw = nullptr, *d_emb_raw = nullptr;
     size_t emb_row_bytes = 0;
@@ -1905,7 +1908,9 @@ struct Engine {
 
     void embed_rows(const int* ids, int T) {
         if (emb_inflight && ev_emb_done) { CK(cudaEventSynchronize(ev_emb_done)); emb_inflight = false; }
-        for (int t = 0; t < T; ++t) std::memcpy(h_emb_raw + (size_t)t * emb_row_bytes, emb_rows + (size_t)ids[t] * emb_row_bytes, emb_row_bytes);
+        if (!emb_rows) emb_read(ids, T);
+        for (int t = 0; t < T; ++t)
+            std::memcpy(h_emb_raw + (size_t)t * emb_row_bytes, emb_rows ? emb_rows + (size_t)ids[t] * emb_row_bytes : emb_cache.data() + (size_t)emb_at[(size_t)ids[t]] * emb_row_bytes, emb_row_bytes);
         if (embed_t->code == ncx::C_BF16) {
             CK(cudaMemcpyAsync(d_emb, h_emb_raw, (size_t)T * emb_row_bytes, cudaMemcpyHostToDevice, st));
             if (ev_emb_done) { CK(cudaEventRecord(ev_emb_done, st)); emb_inflight = true; }
@@ -3797,7 +3802,10 @@ void Engine::setup_experts() {
         }
         uint64_t budget = (uint64_t)(ram_budget_gib * 1073741824.0);
         const char* xv = std::getenv("NCX_EXCHANGE");
-        if (xv && std::atoi(xv) != 0 && !peer && !arch.integrated && budget > 0 && xch_alloc(ram_order, total_experts, budget)) budget = 0;
+        if (xv && std::atoi(xv) != 0 && !peer && !arch.integrated && budget > 0) {
+            if (pack.is_gguf && embed_t->synth_idx < 0 && pack.unmap()) { emb_rows = nullptr; emb_at.assign((size_t)VOCAB, -1); }
+            if (xch_alloc(ram_order, total_experts, budget)) budget = 0;
+        }
         if (budget > 0) {
             // Back off cleanly if cudaHostAlloc / cudaMallocHost fails at the initial budget (e.g. OS pin ceiling / RLIMIT_MEMLOCK).
             uint8_t* pin = nullptr;

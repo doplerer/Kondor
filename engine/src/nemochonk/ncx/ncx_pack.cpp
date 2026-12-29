@@ -376,6 +376,24 @@ void Pack::release_sec1() {
     sec1buf = nullptr;
 }
 
+bool Pack::unmap() {
+#if defined(_WIN32)
+    if (!win_raw || !map) return false;
+    std::lock_guard<std::mutex> lk(win_pool_mu);
+    for (void* h : win_pool) if (h) ::CloseHandle((HANDLE)h);
+    win_pool.clear();
+    ::UnmapViewOfFile(map);
+    map = nullptr;
+    if (win_map) ::CloseHandle((HANDLE)win_map);
+    win_map = nullptr;
+    if (win_file) ::CloseHandle((HANDLE)win_file);
+    win_file = nullptr;
+    return true;
+#else
+    return false;
+#endif
+}
+
 void Pack::close() {
     release_sec1();
     synth_bufs.clear();

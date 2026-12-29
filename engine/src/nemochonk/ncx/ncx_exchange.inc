@@ -57,6 +57,7 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
         return false;
     }
     std::sort(in.begin(), in.end(), [&](int a, int b) { return pack.experts[(size_t)a].off < pack.experts[(size_t)b].off; });
+    const double t0 = now_s();
     std::atomic<bool> ok{true};
     std::atomic<size_t> next{0};
     std::vector<std::thread> th;
@@ -68,6 +69,7 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
         });
     for (auto& t : th) t.join();
     if (!ok) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
+    const double t1 = now_s();
     const int nb = (int)((x.bytes + Xch::BLOCK - 1) / Xch::BLOCK);
     x.live.assign((size_t)nb, 1);
     x.reg.assign((size_t)nb, 0);
@@ -77,6 +79,7 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
         if (!x.reg[(size_t)b]) { (void)cudaGetLastError(); ++bad; }
     }
     if (bad) std::fprintf(stderr, "[ncx] exchange: %d of %d RAM blocks could not be page-locked; their copies are slower\n", bad, nb);
+    std::fprintf(stderr, "[ncx] exchange: RAM store read in %.1f s, page-locked in %.1f s\n", t1 - t0, now_s() - t1);
     tier.h_pin = x.base;
     tier.pin_off.swap(offsets);
     tier.pin_bytes = off;
@@ -384,6 +387,31 @@ void Engine::xch_load(int g) {  // file -> place, now (an expert that would only
     ++x.n_kept;
 }
 
+// The embedding rows of tokens not seen before, once the pack is not mapped any more.
+void Engine::emb_read(const int* ids, int T) {
+    std::vector<int> miss;
+    for (int t = 0; t < T; ++t) {
+        int& at = emb_at[(size_t)ids[t]];
+        if (at >= 0) continue;
+        at = (int)(emb_cache.size() / emb_row_bytes) + (int)miss.size();
+        miss.push_back(ids[t]);
+    }
+    if (miss.empty()) return;
+    const size_t base = emb_cache.size();
+    emb_cache.resize(base + miss.size() * emb_row_bytes);
+    std::atomic<size_t> next{0};
+    std::atomic<bool> ok{true};
+    auto run = [&]() {
+        for (size_t i; (i = next.fetch_add(1)) < miss.size();)
+            if (!pack.pread_all(emb_cache.data() + base + i * emb_row_bytes, embed_t->off + (uint64_t)miss[i] * emb_row_bytes, emb_row_bytes)) ok = false;
+    };
+    std::vector<std::thread> th;
+    for (size_t k = 1; k < std::min<size_t>(16, miss.size() / 16); ++k) th.emplace_back(run);
+    run();
+    for (auto& x : th) x.join();
+    if (!ok) { std::fprintf(stderr, "embedding read failed\n"); std::exit(8); }
+}
+
 // ---- prefill: read ahead of the copies ----
 
 void Engine::xch_ring_stop() {
@@ -520,7 +548,7 @@ void Engine::xch_wake() {  // a request arrives: fill the missing blocks in the 
     x.t_fill = now_s();
     int dev = 0;
     CK(cudaGetDevice(&dev));
-    for (int k = 0; k < 8; ++k)
+    for (int k = 0; k < 16; ++k)
         x.fill.emplace_back([this, dev]() {
             Xch& x = xch;
             (void)cudaSetDevice(dev);

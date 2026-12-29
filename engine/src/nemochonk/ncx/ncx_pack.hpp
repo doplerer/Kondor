@@ -147,6 +147,9 @@ struct Pack {
         if (sec1buf && t.off >= sec_off[1] && t.off + t.bytes <= sec_off[1] + sec_len[1]) return sec1buf + (t.off - sec_off[1]);
         return map + t.off;
     }
+    // Windows: a mapped file makes the unbuffered reads of the same file run one at a time (3.7 instead of 7 GB/s on a PCIe 4 SSD),
+    // also after the view is closed, until every other handle is. Drops them all; ptr() is not valid afterwards. False: nothing to gain, still mapped.
+    bool unmap();
     bool read_sec1(std::string& err, int threads = 4);
     void release_sec1();
     // read [off, off+n) of the file with pread (sequential/large requests, no page-fault storm)

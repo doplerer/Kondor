@@ -402,6 +402,7 @@ public:
         uint64_t off = 0;
         size_t bytes = 0;
         int home = 0, slot = 0, stage = 0;
+        std::atomic<int>* left = nullptr;  // counts the reads of a slab down; a failed read leaves it below zero
         bool done = false, ok = false;
     };
     explicit PPReadPool(int n = 4) {
@@ -436,12 +437,14 @@ private:
             bool ok = true;
             if (j->pack) ok = j->exp ? j->pack->pread_expert(*j->exp, j->dst) : j->pack->pread_all(j->dst, j->off, j->bytes);
             else std::memcpy(j->dst, j->src, j->bytes);
+            std::atomic<int>* const left = j->left;
             {
                 std::lock_guard<std::mutex> lock(mu);
                 j->ok = ok;
                 j->done = true;
             }
-            done_cv.notify_one();
+            if (left) left->fetch_sub(ok ? 1 : 1 << 20, std::memory_order_release);  // the owner may reuse the job from here on
+            else done_cv.notify_one();
         }
     }
     std::mutex mu;
@@ -449,6 +452,54 @@ private:
     std::deque<Job*> queue;
     std::vector<std::thread> workers;
     bool stopping = false;
+};
+
+// NCX_EXCHANGE=1: see ncx_exchange.inc
+struct Xch {
+    static constexpr int NX = 32;        // saves in flight
+    static constexpr int NBOUNCE = 16;   // experts of one layer read from the file for the CPU
+    static constexpr size_t BLOCK = 256ull << 20;
+    struct Place { int owner; int cls; int blk; int64_t off; uint64_t tok; uint64_t seq; uint64_t rd_tok; int rd; };  // tok: last step that touched it; seq: last save into it
+    struct Todo { float rank; int slot, g; uint64_t last; };
+    struct Read { PPReadPool::Job a, b; std::atomic<int> left{0}; };
+    bool on = false, after_prefill = true, decode = false;
+    uint8_t* base = nullptr;             // the store: one address range, committed and registered per block
+    size_t bytes = 0;
+    std::vector<char> live, reg;         // per block
+    std::vector<std::vector<int>> blk_places;
+    std::vector<uint32_t> sizes;         // the slab sizes, ascending
+    std::vector<Place> places;
+    std::vector<int> place_of;           // global expert -> place (-1 none)
+    std::vector<int> slot_cls;
+    std::vector<uint64_t> slot_seq;      // slot -> the save that reads it
+    std::vector<uint64_t> tail_tok;      // slot -> the step that put it in the tail
+    std::vector<float> miss_avg;         // misses per step, per slot size
+    std::vector<int> miss_now;
+    std::vector<std::vector<int>> freep;
+    std::vector<std::vector<std::pair<uint64_t, int>>> dup;
+    std::vector<std::vector<std::pair<float, int>>> cold;
+    std::vector<std::vector<std::pair<double, int>>> by;
+    std::vector<Todo> todo;
+    size_t todo_next = 0, per_layer = 0;
+    uint64_t tok = 1, seq = 0, n_saved = 0, n_kept = 0;
+    std::vector<float> score;            // decayed number of uses per expert, seeded from the prior
+    int rows = 0;
+    cudaStream_t stx = nullptr;
+    cudaEvent_t ev[NX] = {};
+    Read rd[NBOUNCE];
+    int n_rd = 0;
+    std::unique_ptr<uint8_t[]> bounce;
+    std::unique_ptr<PPReadPool> readers;
+    // blocks given back and filled again
+    int idle_s = 0;
+    double floor_gib = 0, t_fill = 0;
+    std::vector<int> plan, todo_blocks, ready;
+    std::vector<std::thread> fill;
+    std::atomic<size_t> next_block{0};
+    std::atomic<int> n_ready{0};
+    int fill_left = 0;
+    std::mutex mu;
+    ~Xch() { for (auto& t : fill) if (t.joinable()) t.join(); }
 };
 
 static bool parse_kv_type_str(const char* v, NcKvType& out) {
@@ -762,6 +813,32 @@ struct Engine {
     std::vector<void*> pp_saved;
     struct PPEvict { int slot; int g; uint64_t last; };
     std::vector<PPEvict> pp_ev;
+    Xch xch;
+    size_t xch_block_bytes(int b) const;
+    bool xch_alloc(const std::vector<int>& ram_order, size_t total_experts, uint64_t budget);
+    void xch_init(size_t total_experts);
+    int xch_cls(uint32_t bytes) const;
+    void xch_after(uint64_t seq, cudaStream_t cs);
+    void xch_host_wait(uint64_t seq);
+    void xch_drain();
+    void xch_fetch(int g, int slot, cudaStream_t cs);
+    void xch_own(int p, int g);
+    int xch_place(int g);
+    void xch_save(int g, int slot, int p);
+    void xch_lists(bool all_cold);
+    void xch_begin(int rows);
+    void xch_step();
+    void xch_lend(const std::vector<PPEvict>& ev);
+    const uint8_t* xch_cpu(int g, const std::atomic<int>** left);
+    bool xch_reading(int g) const;
+    void xch_reads_done();
+    void xch_load(int g);
+    void xch_integrate(bool wait = false);
+    void xch_release(int n, const char* why);
+    void xch_pressure();
+    void xch_wake();
+    bool xch_released() const { return std::find(xch.live.begin(), xch.live.end(), 1) == xch.live.end(); }
+    void xch_check();
     uint8_t* pp_arena = nullptr;
     double pp_t_begin = 0, pp_t_end = 0;
     size_t pp_arena_bytes = 0;
@@ -3706,6 +3783,8 @@ void Engine::setup_experts() {
 #endif
         }
         uint64_t budget = (uint64_t)(ram_budget_gib * 1073741824.0);
+        const char* xv = std::getenv("NCX_EXCHANGE");
+        if (xv && std::atoi(xv) != 0 && !peer && !arch.integrated && budget > 0 && xch_alloc(ram_order, total_experts, budget)) budget = 0;
         if (budget > 0) {
             // Back off cleanly if cudaHostAlloc / cudaMallocHost fails at the initial budget (e.g. OS pin ceiling / RLIMIT_MEMLOCK).
             uint8_t* pin = nullptr;
@@ -3790,7 +3869,8 @@ void Engine::setup_experts() {
     const uint64_t n4_local = peer ? (n4 > peer->shard_bytes(1) ? n4 - peer->shard_bytes(1) : 0) : n4;
     {
         double pageable_gib = 0.0;
-        if (const char* v = std::getenv("NCX_PAGEABLE_RAM_GIB")) {
+        if (xch.base) {  // one store holds all the RAM copies
+        } else if (const char* v = std::getenv("NCX_PAGEABLE_RAM_GIB")) {
             pageable_gib = std::atof(v);
         } else if (tier.pin_bytes < n4_local && ram_gib != 0.0) {
 #if defined(_WIN32)
@@ -4142,6 +4222,7 @@ void Engine::setup_experts() {
         }
     }
 #endif
+    xch_init(total_experts);
     std::fprintf(stderr, "[ncx] experts: POOL %d exact-size hot slots + %d scratch x %.2f MiB (%.2f GiB VRAM%s), pinned RAM %.2f GiB, pageable RAM %.2f GiB, seeded %d hot experts in %.1fs\n", tier.nhot, tier.nscratch,
                  tier.slot_bytes / 1048576.0, pool_bytes / 1073741824.0, pool_elastic ? ", elastic VMM" : "", tier.pin_bytes / 1073741824.0, tier.pageable_bytes / 1073741824.0, std::min(hot_slots, (int)order.size()),
                  now_s() - t0);
@@ -4153,6 +4234,7 @@ void Engine::shrink_hot_pool_for_kv(size_t want_free) {
     if (st2) CK(cudaStreamSynchronize(st2));
     if (st3) CK(cudaStreamSynchronize(st3));
     if (stc) CK(cudaStreamSynchronize(stc));
+    xch_drain();
     std::fill(promo_pending.begin(), promo_pending.end(), 0);
     const int old_nhot = tier.nhot_active;
     const size_t old_mapped = pool_arena.mapped_bytes();
@@ -4264,6 +4346,7 @@ bool Engine::ensure_kv_for(int tokens) {
                 if (st2) CK(cudaStreamSynchronize(st2));
                 if (st3) CK(cudaStreamSynchronize(st3));
                 if (stc) CK(cudaStreamSynchronize(stc));
+                xch_drain();
                 std::fill(promo_pending.begin(), promo_pending.end(), 0);
                 streams_synced = true;
             }
@@ -4450,6 +4533,8 @@ int Engine::pp_begin(int n_tokens, int tmax, bool allow_super) {
         if (g >= 0) { pp_ev.push_back({s, g, tier.last[(size_t)s]}); tier.res[(size_t)g] = -1; tier.slot_g[(size_t)s] = -1; }
     }
     pp_evicted = tier.nhot_active - k;
+    xch.decode = false;
+    xch_lend(pp_ev);
     pp_old_nslots = tier.nslots;
     pp_old_nscratch = tier.nscratch;
     pp_borrow_start = start;
@@ -4808,7 +4893,7 @@ void Engine::fetch_prefill_readahead_gs(const int* gs, const int* slots, int cou
         j.bytes = x.bytes;
         if (home == HOME_PACK) { j.pack = &pack; j.exp = &x; j.off = x.off; ++tier.ssd_reads; }
         else j.src = tier.h_pageable.data() + tier.pageable_off[(size_t)g];
-        if (!pp_read_pool) pp_read_pool.reset(new PPReadPool);
+        if (!pp_read_pool) pp_read_pool.reset(new PPReadPool(xch.on ? 8 : 4));
         pp_read_pool->submit(&j);
         ++outstanding;
     }
@@ -4835,6 +4920,7 @@ void Engine::fetch_experts_batch(const int* gs, const int* slots, int count, cud
         pp_note_stg_slot(slot);
         const ncx::Expert& x = pack.experts[(size_t)g];
         if (tier.pin_off[(size_t)g] >= 0) {
+            if (xch.on) xch_fetch(g, slot, cs);
             dsts.push_back(tier.d_pool + tier.slot_off[(size_t)slot]);
             srcs.push_back(tier.h_pin + tier.pin_off[(size_t)g]);
             sizes.push_back(x.bytes);
@@ -4916,6 +5002,7 @@ bool Engine::prefill_super_chunks(const int* ids, const std::vector<SuperChunk>&
     int next_stg = 0;
     auto issue_stg = [&]() {
         if (next_stg >= n_stg) return;
+        if (xch.on) xch_integrate();
         const int gi = next_stg++;
         const PPStgGroup& grp = pp_stg_groups[(size_t)gi];
         const int h = grp.half;
@@ -5183,7 +5270,7 @@ __global__ void k_expert_h2d(uint4* dst, const uint4* src, uint32_t n) {
 
 void Engine::expert_h2d(int slot, const uint8_t* src, uint32_t bytes, cudaStream_t cs) {
     uint8_t* dst = tier.d_pool + tier.slot_off[(size_t)slot];
-    if (kcopy && (bytes & 15u) == 0u) {
+    if (kcopy && !xch.on && (bytes & 15u) == 0u) {
         const uint8_t* hbase = nullptr;
         const uint8_t** dbase = nullptr;
         if (tier.h_pin && src >= tier.h_pin && src < tier.h_pin + tier.pin_bytes) {
@@ -5211,9 +5298,15 @@ void Engine::expert_h2d(int slot, const uint8_t* src, uint32_t bytes, cudaStream
     CK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyHostToDevice, cs));
 }
 
+#include "ncx_exchange.inc"
+
 void Engine::fetch_expert(int g, int slot, cudaStream_t cs) {
     if (!cs) cs = st;
     pp_note_stg_slot(slot);
+    if (xch.on) {
+        if (xch.decode && slot >= tier.nhot && source_home(g) == HOME_PACK) xch_load(g);
+        xch_fetch(g, slot, cs);
+    }
     const ncx::Expert& x = pack.experts[(size_t)g];
     const TierHome home = source_home(g);
     if (home == HOME_PINNED) {
@@ -5291,7 +5384,7 @@ void Engine::fetch_prefill_readahead(const int* experts, int count, int base_g, 
         j.bytes = x.bytes;
         if (home == HOME_PACK) { j.pack = &pack; j.exp = &x; j.off = x.off; ++tier.ssd_reads; }
         else j.src = tier.h_pageable.data() + tier.pageable_off[(size_t)g];
-        if (!pp_read_pool) pp_read_pool.reset(new PPReadPool);
+        if (!pp_read_pool) pp_read_pool.reset(new PPReadPool(xch.on ? 8 : 4));
         pp_read_pool->submit(&j);
         ++outstanding;
     }
@@ -5433,6 +5526,7 @@ void Engine::enqueue_async_promos(Layer& l, const std::vector<int>& candidates, 
         const int g = base_g + e;
         if (tier.res[(size_t)g] >= 0) continue;
         if (tier.heat[(size_t)g] < 1.5f && tier.miss_heat[(size_t)g] < 2) continue;
+        if (xch.on && (source_home(g) == HOME_PACK || xch_reading(g))) continue;  // not in RAM yet: at its next miss
         const uint32_t bytes_g = pack.experts[(size_t)g].bytes;
         const int s = pick_victim_heat(protect, bytes_g);
         if (s < 0) continue;
@@ -5524,6 +5618,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
         pp.tmp_scratch.clear();
         if (!pp.cjobs.empty()) {
             cpool->wait();
+            if (xch.on) xch_reads_done();
             if (cpu_mapped && T <= 8) {  // sp-moe: the CPU experts wrote into mapped pinned memory; the scatter kernel reads it in place (no H2D behind a promotion on the copy engine)
                 std::memcpy(h_cpidx_m, pp.cpair.data(), pp.cpair.size() * 4);
                 ncx::launch_scatter_rows(d_ycpu_m, d_cpidx_m, (int)pp.cjobs.size(), xs.y, st);
@@ -5580,6 +5675,14 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
     }
     const double ht_b = prof ? now_s() : 0;
     const int base_g = l.moe_slot * NEXP;
+    if (xch.on) {
+        xch.decode = decode_like;
+        if (!decode_like) { xch.after_prefill = true; if (l.moe_slot == 0) xch_integrate(); }
+        else {
+            if (l.moe_slot == 0) xch_begin(T);
+            for (int p = 0; p < P; ++p) xch.score[(size_t)(base_g + h_ids[p])] += 1.0f;
+        }
+    }
     // P16 fast path: on phase 5 (spec_tail), if every routed expert is already resident in VRAM and pp.early already ran them,
     // return immediately without scanning/rebuilding by_e or touching missing/cpu_list!
     if (phase == 5 && pp.early && !peer) {
@@ -5604,6 +5707,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
             } else {
                 tier.hits += (size_t)P;
             }
+            if (xch.on) xch_step();
             pp.redo = false;
             return;
         }
@@ -5643,7 +5747,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
             return tier.heat[(size_t)(base_g + a)] < tier.heat[(size_t)(base_g + b)];
         });
         for (int e : non_pinned) {
-            if ((int)cpu_list.size() < cpu_max_pageable) { cpu_list.push_back(e); ++tier.miss_heat[(size_t)(base_g + e)]; }
+            if ((int)cpu_list.size() < (xch.on ? Xch::NBOUNCE : cpu_max_pageable)) { cpu_list.push_back(e); ++tier.miss_heat[(size_t)(base_g + e)]; }
             else missing.push_back(e);
         }
         int pin_cpu = 0;
@@ -5734,10 +5838,12 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
             const int g = base_g + e;
             const ncx::Expert& x = pack.experts[(size_t)g];
             const TierHome home = source_home(g);
-            const uint8_t* slab = home == HOME_PINNED ? tier.h_pin + tier.pin_off[(size_t)g]
+            const std::atomic<int>* left = nullptr;
+            const uint8_t* slab = xch.on              ? xch_cpu(g, &left)
+                                  : home == HOME_PINNED ? tier.h_pin + tier.pin_off[(size_t)g]
                                   : home == HOME_PAGEABLE ? tier.h_pageable.data() + tier.pageable_off[(size_t)g]
                                                           : pack.map + x.off;
-            if (home == HOME_PACK) {
+            if (home == HOME_PACK && !xch.on) {
                 ++tier.ssd_reads;
                 if (pack.is_gguf) {
                     // P13: GGUF stores w1 and w2 in separate tensors; prefetch both exact file ranges.
@@ -5750,7 +5856,8 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
             for (int p : by_e[(size_t)e]) {
                 ncx::NcxCpuExpertJob j;
                 j.slab = slab;
-                j.w2_ptr = (home == HOME_PACK && pack.is_gguf) ? (pack.map + x.w2_file_off) : nullptr;
+                j.left = left;
+                j.w2_ptr = (home == HOME_PACK && pack.is_gguf && !xch.on) ? (pack.map + x.w2_file_off) : nullptr;
                 j.w2off = h_tab_meta[(size_t)g].w2off;
                 j.c1 = h_tab_meta[(size_t)g].c1;
                 j.c2 = h_tab_meta[(size_t)g].c2;
@@ -5854,6 +5961,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
         }
         if (!pp.grp.empty() && !kcopy) CK(cudaEventRecord(ev_copy, sf));
         kcopy = false;
+        if (xch.on) xch_step();
         // Enqueue async background promotions for hot CPU-computed misses AFTER ev_copy so they never stall phase 2!
         if (async_promo && !cpu_list.empty()) enqueue_async_promos(l, cpu_list, protect);
         pp.base_g = base_g;
@@ -5981,9 +6089,11 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
             }
         }
     }
+    if (xch.on && decode_like) xch_step();
     if (decode_like && async_promo && !cpu_list.empty()) enqueue_async_promos(l, cpu_list, bg_protect);
     if (!cjobs.empty()) {
         cpool->wait();
+        if (xch.on) xch_reads_done();
         if (cpu_mapped && T <= 8) {
             std::memcpy(h_cpidx_m, cpair.data(), cpair.size() * 4);
             ncx::launch_scatter_rows(d_ycpu_m, d_cpidx_m, (int)cjobs.size(), xs.y, st);

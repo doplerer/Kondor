@@ -754,6 +754,13 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 if (!more) break;
             }
 #endif
+            for (double t_idle = now_s(); e.xch.on && !e.xch_released() && (e.xch.idle_s > 0 || e.xch.floor_gib > 0);) {  // NCX_RAM_IDLE_S, NCX_RAM_FLOOR_GIB
+                if (q.cv.wait_for(lk, std::chrono::seconds(e.xch.idle_s > 0 ? std::min(5, e.xch.idle_s) : 5), ready)) break;
+                lk.unlock();
+                if (e.xch.idle_s > 0 && now_s() - t_idle >= e.xch.idle_s) e.xch_release(INT_MAX, "idle");
+                else if (e.xch.floor_gib > 0) e.xch_pressure();
+                lk.lock();
+            }
             q.cv.wait(lk, ready);
             if (q.cmds.empty()) break;
             line = q.cmds.front();
@@ -767,6 +774,8 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             std::fflush(stdout);
             return 9;
         }
+        e.xch_wake();
+        const uint64_t xh = e.tier.hits, xm = e.tier.misses, xf = e.tier.ssd_reads, xs = e.xch.n_saved, xk = e.xch.n_kept;
         auto stop_req = [&]() { return q.stop_for.load() >= gen_no; };
         std::istringstream iss(line.substr(4));
         int max_new = 128;
@@ -1439,6 +1448,10 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             std::fprintf(stderr, "[ncx] spec: pred %llu/%llu accepted, lookup %llu/%llu accepted, %d tokens in %.0f ms\n", pred_accepted, pred_drafted, look_accepted, look_drafted,
                          gen_cnt, tg_ms);
         std::fflush(stdout);
+        if (e.xch.on)
+            std::fprintf(stderr, "[ncx] exchange: hits %llu, misses %llu, read from the file %llu (kept in RAM %llu), saved to RAM %llu\n", (unsigned long long)(e.tier.hits - xh),
+                         (unsigned long long)(e.tier.misses - xm), (unsigned long long)(e.tier.ssd_reads - xf), (unsigned long long)(e.xch.n_kept - xk), (unsigned long long)(e.xch.n_saved - xs));
+        e.xch_check();
     }
     rd.detach();
 #if __cplusplus >= 202002L

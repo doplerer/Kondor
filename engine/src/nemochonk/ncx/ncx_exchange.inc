@@ -114,7 +114,9 @@ void Engine::xch_init(size_t total_experts) {
     CK(cudaStreamCreateWithFlags(&x.stx, cudaStreamNonBlocking));
     for (int i = 0; i < Xch::NX; ++i) CK(cudaEventCreateWithFlags(&x.ev[i], cudaEventDisableTiming));
     x.bounce.reset(new uint8_t[(size_t)Xch::NBOUNCE * t.slot_bytes]);
-    x.readers.reset(new PPReadPool(8));
+    x.readers.reset(new PPReadPool(12));
+    CK(cudaMallocHost(&x.ring, (size_t)Xch::RN * t.slot_bytes));
+    for (int i = 0; i < Xch::RN; ++i) CK(cudaEventCreateWithFlags(&x.ring_ev[i], cudaEventDisableTiming));
     if (const char* v = std::getenv("NCX_RAM_IDLE_S")) x.idle_s = std::max(0, std::atoi(v));
     if (const char* v = std::getenv("NCX_RAM_FLOOR_GIB")) x.floor_gib = std::max(0.0, std::atof(v));
     x.on = true;
@@ -274,7 +276,7 @@ void Engine::xch_lists(bool all_cold) {
 void Engine::xch_begin(int rows) {
     Xch& x = xch;
     CK(cudaStreamSynchronize(stc));  // the background promotions of the step before have read their places
-    if (x.after_prefill) { x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
+    if (x.after_prefill) { xch_ring_stop(); x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
     ++x.tok;
     if ((x.rows += rows) >= 2048) { for (float& v : x.score) v *= 0.5f; x.rows = 0; }
     for (size_t c = 0; c < x.sizes.size(); ++c) { x.miss_avg[c] = 0.9f * x.miss_avg[c] + 0.1f * (float)x.miss_now[c]; x.miss_now[c] = 0; }
@@ -380,6 +382,65 @@ void Engine::xch_load(int g) {  // file -> place, now (an expert that would only
     xch_own(p, g);
     ++tier.ssd_reads;
     ++x.n_kept;
+}
+
+// ---- prefill: read ahead of the copies ----
+
+void Engine::xch_ring_stop() {
+    Xch& x = xch;
+    for (; x.ring_head < x.ring_tail; ++x.ring_head)
+        while (x.ring_rd[x.ring_head % Xch::RN].left.load(std::memory_order_acquire) > 0) std::this_thread::yield();
+    x.ring_want.clear();
+    x.ring_next = 0;
+}
+void Engine::xch_ring_start(std::vector<int> gs) {
+    xch_ring_stop();
+    xch.ring_want = std::move(gs);
+    if (!xch.ring_want.empty()) xch_ring_pump(false);
+}
+void Engine::xch_ring_pump(bool wait) {  // issue reads while buffers are free
+    Xch& x = xch;
+    while (x.ring_next < x.ring_want.size() && x.ring_tail - x.ring_head < Xch::RN) {
+        const int i = (int)(x.ring_tail % Xch::RN);
+        if (x.ring_busy[i]) {
+            if (wait) CK(cudaEventSynchronize(x.ring_ev[i]));
+            else if (cudaEventQuery(x.ring_ev[i]) != cudaSuccess) return;
+            x.ring_busy[i] = false;
+        }
+        wait = false;
+        Xch::Read& r = x.ring_rd[i];
+        r.g = x.ring_want[x.ring_next++];
+        r.a = PPReadPool::Job{};
+        r.a.pack = &pack;
+        r.a.exp = &pack.experts[(size_t)r.g];
+        r.a.dst = x.ring + (size_t)i * tier.slot_bytes;
+        r.a.left = &r.left;
+        r.left.store(1, std::memory_order_relaxed);
+        ++x.ring_tail;
+        ++tier.ssd_reads;
+        x.readers->submit(&r.a);
+    }
+}
+bool Engine::xch_ring_take(int g, int slot, cudaStream_t cs) {  // the copies come in the order of the reads; an expert that is not in the ring is read by the caller
+    Xch& x = xch;
+    if (x.ring_head == x.ring_tail) xch_ring_pump(true);
+    uint64_t k = x.ring_head;
+    while (k < x.ring_tail && x.ring_rd[k % Xch::RN].g != g) ++k;
+    if (k == x.ring_tail) return false;
+    for (; x.ring_head <= k; ++x.ring_head) {
+        int v;
+        while ((v = x.ring_rd[x.ring_head % Xch::RN].left.load(std::memory_order_acquire)) > 0) std::this_thread::yield();
+        if (v < 0) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
+    }
+    const int i = (int)(k % Xch::RN);
+    const uint32_t n = pack.experts[(size_t)g].bytes;
+    xch_fetch(g, slot, cs);
+    CK(cudaMemcpyAsync(tier.d_pool + tier.slot_off[(size_t)slot], x.ring + (size_t)i * tier.slot_bytes, n, cudaMemcpyHostToDevice, cs));
+    CK(cudaEventRecord(x.ring_ev[i], cs));
+    x.ring_busy[i] = true;
+    tier.fetch_bytes += n;
+    xch_ring_pump(false);
+    return true;
 }
 
 // ---- RAM given back to the system ----

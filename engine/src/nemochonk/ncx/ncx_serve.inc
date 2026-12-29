@@ -755,7 +755,8 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             }
 #endif
             for (double t_idle = now_s(); e.xch.on && !e.xch_released() && (e.xch.idle_s > 0 || e.xch.floor_gib > 0);) {  // NCX_RAM_IDLE_S, NCX_RAM_FLOOR_GIB
-                if (q.cv.wait_for(lk, std::chrono::seconds(e.xch.idle_s > 0 ? std::min(5, e.xch.idle_s) : 5), ready)) break;
+                const double left = e.xch.idle_s > 0 ? e.xch.idle_s - (now_s() - t_idle) : 5.0;
+                if (q.cv.wait_for(lk, std::chrono::duration<double>(std::clamp(left, 0.05, 5.0)), ready)) break;
                 lk.unlock();
                 if (e.xch.idle_s > 0 && now_s() - t_idle >= e.xch.idle_s) e.xch_release(INT_MAX, "idle");
                 else if (e.xch.floor_gib > 0) e.xch_pressure();

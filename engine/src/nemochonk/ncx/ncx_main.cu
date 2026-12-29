@@ -461,7 +461,7 @@ struct Xch {
     static constexpr size_t BLOCK = 256ull << 20;
     struct Place { int owner; int cls; int blk; int64_t off; uint64_t tok; uint64_t seq; uint64_t rd_tok; int rd; };  // tok: last step that touched it; seq: last save into it
     struct Todo { float rank; int slot, g; uint64_t last; };
-    struct Read { PPReadPool::Job a, b; std::atomic<int> left{0}; };
+    struct Read { PPReadPool::Job a, b; std::atomic<int> left{0}; int g = -1; };
     bool on = false, after_prefill = true, decode = false;
     uint8_t* base = nullptr;             // the store: one address range, committed and registered per block
     size_t bytes = 0;
@@ -489,6 +489,15 @@ struct Xch {
     Read rd[NBOUNCE];
     int n_rd = 0;
     std::unique_ptr<uint8_t[]> bounce;
+    // a prefill knows the order of its copies: the experts that live only in the file are read ahead into a ring of page-locked buffers
+    static constexpr int RN = 48;
+    uint8_t* ring = nullptr;
+    Read ring_rd[RN];
+    cudaEvent_t ring_ev[RN] = {};
+    bool ring_busy[RN] = {};             // a copy to the card reads the buffer
+    uint64_t ring_head = 0, ring_tail = 0;
+    std::vector<int> ring_want;
+    size_t ring_next = 0;
     std::unique_ptr<PPReadPool> readers;
     // blocks given back and filled again
     int idle_s = 0;
@@ -832,6 +841,10 @@ struct Engine {
     const uint8_t* xch_cpu(int g, const std::atomic<int>** left);
     bool xch_reading(int g) const;
     void xch_reads_done();
+    void xch_ring_start(std::vector<int> gs);
+    void xch_ring_pump(bool wait);
+    bool xch_ring_take(int g, int slot, cudaStream_t cs);
+    void xch_ring_stop();
     void xch_load(int g);
     void xch_integrate(bool wait = false);
     void xch_release(int n, const char* why);
@@ -4878,6 +4891,7 @@ void Engine::fetch_prefill_readahead_gs(const int* gs, const int* slots, int cou
         const ncx::Expert& x = pack.experts[(size_t)g];
         const TierHome home = source_home(g);
         if (home == HOME_PINNED) { fetch_expert(g, slot, cs); continue; }
+        if (home == HOME_PACK && xch.on && xch_ring_take(g, slot, cs)) continue;
         if (outstanding == Tier::NSTAGE && !finish(true)) { read_ok = false; break; }
         if (!ensure_stage()) { fetch_expert(g, slot, cs); continue; }
         const int si = tier.stage_cur;
@@ -4934,7 +4948,7 @@ void Engine::fetch_experts_batch(const int* gs, const int* slots, int count, cud
         bool batched = false;
 #if !defined(STRATA_USE_HIP) && defined(CUDART_VERSION) && CUDART_VERSION >= 13000
         static const bool use_batch = !std::getenv("NCX_DMA_BATCH") || std::atoi(std::getenv("NCX_DMA_BATCH")) != 0;
-        if (use_batch && dsts.size() > 1) {
+        if (use_batch && !xch.on && dsts.size() > 1) {  // a batch whose sources lie in several registered ranges (the blocks of the RAM store) faults
             cudaMemcpyAttributes attr{};
             attr.srcAccessOrder = cudaMemcpySrcAccessOrderStream;
             attr.srcLocHint.type = cudaMemLocationTypeHost;
@@ -4954,7 +4968,7 @@ void Engine::fetch_experts_batch(const int* gs, const int* slots, int count, cud
     }
     if (!unpin_gs.empty()) {
         // P15: use 4-worker parallel host read-ahead for unpinned (pageable/PACK) experts in super-batches & pp_end refill.
-        if (pp_readahead && unpin_gs.size() > 1) {
+        if (pp_readahead && (unpin_gs.size() > 1 || xch.on)) {
             fetch_prefill_readahead_gs(unpin_gs.data(), unpin_slots.data(), (int)unpin_gs.size(), cs);
         } else {
             for (size_t i = 0; i < unpin_gs.size(); ++i) fetch_expert(unpin_gs[i], unpin_slots[i], cs);
@@ -5013,6 +5027,12 @@ bool Engine::prefill_super_chunks(const int* ids, const std::vector<SuperChunk>&
         tier.scratch_fetch += grp.gs.size();
         CK(cudaEventRecord(ev_cp[h], stc));
     };
+    if (xch.on) {
+        std::vector<int> file_only;
+        for (const PPStgGroup& grp : pp_stg_groups)
+            for (int g : grp.gs) if (source_home(g) == HOME_PACK) file_only.push_back(g);
+        xch_ring_start(std::move(file_only));
+    }
 #if !defined(STRATA_USE_HIP)
     issue_stg();
     issue_stg();
@@ -5369,6 +5389,7 @@ void Engine::fetch_prefill_readahead(const int* experts, int count, int base_g, 
         const ncx::Expert& x = pack.experts[(size_t)g];
         const TierHome home = source_home(g);
         if (home == HOME_PINNED) { fetch_expert(g, slot0 + i, stc); continue; }
+        if (home == HOME_PACK && xch.on && xch_ring_take(g, slot0 + i, stc)) continue;
         if (outstanding == Tier::NSTAGE && !finish(true)) { read_ok = false; break; }
         if (!ensure_stage()) { fetch_expert(g, slot0 + i, stc); continue; }
         const int si = tier.stage_cur;
@@ -5768,8 +5789,15 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
     // sp-pp-pool: a prefill chunk issues the copies of its first two groups of missing experts BEFORE anything else is launched (they run on the copy engine while the mixer / the resident experts compute)
     const bool pf_pipe = !decode_like && pool_overlap && tier.nscratch >= 2 && !missing.empty();
     const int pf_half = pf_pipe ? tier.nscratch / 2 : 0, pf_sbase = tier.nslots - tier.nscratch;
-    size_t pf_next = 0;
+    size_t pf_next = 0, pf_ram = missing.size();
     int pf_gi = 0;
+    if (xch.on && pf_pipe) {  // the copies that wait for the file go last, and their reads start now
+        const auto mid = std::stable_partition(missing.begin(), missing.end(), [&](int e) { return source_home(base_g + e) != HOME_PACK; });
+        pf_ram = (size_t)(mid - missing.begin());
+        std::vector<int> file_only;
+        for (auto it = mid; it != missing.end(); ++it) file_only.push_back(base_g + *it);
+        xch_ring_start(std::move(file_only));
+    }
     std::vector<int> pf_grp[2];
     auto pf_issue = [&]() {  // copy group pf_gi (half pf_gi & 1 of the scratch region) on the copy stream
         const int h = pf_gi & 1;
@@ -5778,7 +5806,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
         pf_grp[h].clear();
         static const bool nocopy = std::getenv("NCX_PP_NOCOPY") != nullptr;  // timing probe only (wrong tokens): the prefill expert uploads are skipped = the compute-only bound
         if (pp_readahead && !nocopy) {
-            const int count = (int)std::min<size_t>((size_t)pf_half, missing.size() - pf_next);
+            const int count = (int)std::min<size_t>((size_t)pf_half, (pf_next < pf_ram ? pf_ram : missing.size()) - pf_next);
             const int slot0 = pf_sbase + h * pf_half;
             fetch_prefill_readahead(missing.data() + pf_next, count, base_g, slot0);
             for (int n = 0; n < count; ++n) {
@@ -5809,7 +5837,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
         ++pf_gi;
     };
 #if !defined(STRATA_USE_HIP)
-    if (pf_pipe) { pf_issue(); pf_issue(); }
+    if (pf_pipe) { pf_issue(); if (!xch.on) pf_issue(); }
 #endif
     // resident experts first: no copies
     if (!resident.empty()) {
@@ -5970,6 +5998,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
         return;
     }
     if (pf_pipe) {
+        if (pf_gi < 2) pf_issue();  // NCX_EXCHANGE: after the resident group was launched
         // prefill batch: the scratch region is two halves; the copy of group i+2 (copy stream) overlaps the expert compute of groups i / i+1
         int gdone = 0;
         while (gdone < pf_gi) {

@@ -12,6 +12,13 @@
 //   ncx dumptaps --model PACK --ids ... --taps DIR    streams after every block (first 24 tokens), float32
 #include "nc_kernels.cuh"
 #include "nc_sampling.hpp"
+#include "strata/core/session_cache_options.hpp"
+#if __cplusplus >= 202002L
+#include "strata/core/unified_session_cache.hpp"
+#ifdef PASCAL
+#undef PASCAL  // the header pulls in windows.h, see the note below
+#endif
+#endif
 #include "strata/core/serve_stop_bound.hpp"
 #include "ncx_arch.hpp"
 #include "ncx_prefill_clamp.hpp"
@@ -108,6 +115,11 @@ static void ncx_trim_working_set() {
         GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32EmptyWorkingSet"));
     if (fn) (void)fn(GetCurrentProcess());
 }
+// Windows counts the pages of a file view as used RAM while they stay in the working set. Unlocking pages that are
+// not locked removes them; a later read brings them back from the file cache.
+static void ncx_release_mmap(const void* ptr, size_t bytes) {
+    if (ptr && bytes) (void)VirtualUnlock(const_cast<void*>(ptr), bytes);
+}
 static double ncx_host_avail_bytes() {
     MEMORYSTATUSEX ms;
     ms.dwLength = sizeof ms;
@@ -128,6 +140,7 @@ static void ncx_prefetch_mmap(const void* ptr, size_t bytes) {
 #else
 #include <sys/mman.h>
 static void ncx_trim_working_set() {}
+static void ncx_release_mmap(const void*, size_t) {}
 static void ncx_prefetch_mmap(const void* ptr, size_t bytes) {
     if (!ptr || !bytes) return;
     const uintptr_t p = reinterpret_cast<uintptr_t>(ptr);
@@ -391,9 +404,9 @@ public:
         int home = 0, slot = 0, stage = 0;
         bool done = false, ok = false;
     };
-    PPReadPool() {
-        workers.reserve(4);
-        for (int i = 0; i < 4; ++i) workers.emplace_back([this] { run(); });
+    explicit PPReadPool(int n = 4) {
+        workers.reserve((size_t)n);
+        for (int i = 0; i < n; ++i) workers.emplace_back([this] { run(); });
     }
     ~PPReadPool() {
         { std::lock_guard<std::mutex> lock(mu); stopping = true; }
@@ -543,7 +556,7 @@ struct Engine {
     std::vector<Layer> L;
     QLin lm_head;
     bf16 *final_norm = nullptr, *ones768 = nullptr;
-    std::vector<uint8_t> emb_host;
+    const uint8_t* emb_rows = nullptr;  // embedding table inside the mapped pack
     const ncx::Tensor* embed_t = nullptr;  // embedding rows are decoded on demand (host gather -> GPU decode)
     uint8_t *h_emb_raw = nullptr, *d_emb_raw = nullptr;
     size_t emb_row_bytes = 0;
@@ -1802,7 +1815,7 @@ struct Engine {
 
     void embed_rows(const int* ids, int T) {
         if (emb_inflight && ev_emb_done) { CK(cudaEventSynchronize(ev_emb_done)); emb_inflight = false; }
-        for (int t = 0; t < T; ++t) std::memcpy(h_emb_raw + (size_t)t * emb_row_bytes, emb_host.data() + (size_t)ids[t] * emb_row_bytes, emb_row_bytes);
+        for (int t = 0; t < T; ++t) std::memcpy(h_emb_raw + (size_t)t * emb_row_bytes, emb_rows + (size_t)ids[t] * emb_row_bytes, emb_row_bytes);
         if (embed_t->code == ncx::C_BF16) {
             CK(cudaMemcpyAsync(d_emb, h_emb_raw, (size_t)T * emb_row_bytes, cudaMemcpyHostToDevice, st));
             if (ev_emb_done) { CK(cudaEventRecord(ev_emb_done, st)); emb_inflight = true; }
@@ -2008,6 +2021,8 @@ struct Engine {
     int spec_generate(const std::vector<int>& prompt, int max_new, std::vector<int>& out, bool use_spec);
 
     bool load(const std::string& path, int ctx, int tmax);
+    bool swap_trunk(const std::string& path);
+    void trunk_check(const char* when);
     void setup_experts();
     void run_moe_pool(Layer& l, int T, int phase = 0);  // phase 0: all at once; 1: request the router ids, 3: classify + start the copies, 2: finish (decode copy overlap)
     bool ensure_stage();
@@ -2243,7 +2258,7 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
     }
     embed_t = need("tok_embeddings.weight");
     emb_row_bytes = (size_t)ncx::matrix_bytes(embed_t->code, 1, H);
-    emb_host.assign(pack.ptr(*embed_t), pack.ptr(*embed_t) + embed_t->bytes);  // the embedding table stays in RAM (rows are gathered per token)
+    emb_rows = pack.ptr(*embed_t);  // rows are gathered per token; the file cache keeps the used ones (a copy took 1.5 GiB of RAM)
     CK(cudaMallocHost(&h_emb_raw, (size_t)std::max(Tmax, pp_max) * emb_row_bytes));
     lm_head = up_q("output.weight", VOCAB, H);
     final_norm = up_bf16("norm.weight", 1, H);
@@ -2528,6 +2543,7 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
             std::fprintf(stderr, "[ncx] stale runtime error after load: %s\n", cudaGetErrorString(stale));
     }
 #endif
+    ncx_release_mmap(pack.map, pack.size);  // the weights are in VRAM and the RAM tiers now
     std::fprintf(stderr,
                  "[ncx] READY: trunk %.2f GiB + experts %.2f GiB (%s) + state %.2f GiB; GPU used %.2f GiB of %.2f GiB (plan %.2f GiB, delta %.0f MiB); load %.1fs\n",
                  bytes_trunk / 1073741824.0, bytes_experts / 1073741824.0, tier.full ? "full" : "pool", bytes_state / 1073741824.0,
@@ -3938,8 +3954,22 @@ void Engine::setup_experts() {
     }
     const int hot_slots = tier.nhot;
     const int n_seed = std::min(hot_slots, (int)order.size());
+    const double t_seed = now_s();
+#if !defined(STRATA_USE_HIP)
+    // Read the slabs that only live in the file with several threads, like the RAM tiers above, instead of one by one.
+    const bool seed_parallel = pp_readahead && n_seed > 1;
+    if (seed_parallel) {
+        std::vector<int> seed_slots((size_t)n_seed);
+        std::iota(seed_slots.begin(), seed_slots.end(), 0);
+        pp_read_pool.reset(new PPReadPool(Tier::NSTAGE));
+        fetch_prefill_readahead_gs(order.data(), seed_slots.data(), n_seed, st);
+        pp_read_pool.reset();  // the prefill creates its own, smaller pool
+    }
+#else
+    const bool seed_parallel = false;
+#endif
     for (int s = 0; s < n_seed; ++s) {
-        fetch_expert(order[(size_t)s], s);
+        if (!seed_parallel) fetch_expert(order[(size_t)s], s);
         tier.res[(size_t)order[(size_t)s]] = s;
         tier.slot_g[(size_t)s] = order[(size_t)s];
         // P13: rank-ordered seed age so coldest seeded slots are evicted first instead of tying with slot 0 (hottest).
@@ -3998,6 +4028,7 @@ void Engine::setup_experts() {
                      pool_col_layers_ok, n_moe, hip_colw2_bytes / 1073741824.0);
     }
 #endif
+    std::fprintf(stderr, "[ncx] expert load: RAM tiers %.1fs, VRAM seed %.1fs\n", t_seed - t0, now_s() - t_seed);
     tier.ssd_reads = 0;
     tier.fetch_bytes = 0;
     const size_t n_moe_layers = total_experts / NEXP;
@@ -5970,6 +6001,104 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
     if (!peer) ncx::launch_expert_combine(xs.y, d_topk_wts, T, TOPK, d_zroute, st);
 }
 
+// Checkpoints of one model may differ only in these projections and share every expert.
+static bool swappable_projection(const std::string& n) {
+    for (const char* s : {".attention.wo.weight", ".shared_experts.w2.weight", ".routed_expert_up_proj.weight"}) {
+        const size_t k = std::strlen(s);
+        if (n.size() > k && n.compare(n.size() - k, k, s) == 0) return true;
+    }
+    return false;
+}
+
+// Replaces those projections with the ones of another GGUF and leaves the experts where they are. The caller has checked that the rest
+// of the two files is identical; this only checks the layout. False means that nothing has changed.
+bool Engine::swap_trunk(const std::string& path) {
+    const double t0 = now_s();
+    std::string err;
+    ncx::Pack other;
+    if (peer || use_pf || !pack.is_gguf || !other.open(path, err) || !other.is_gguf) {
+        std::fprintf(stderr, "[ncx] swap: cannot use %s: %s\n", path.c_str(), err.c_str());
+        return false;
+    }
+    bool same = other.tensors.size() == pack.tensors.size() && other.experts.size() == pack.experts.size();
+    for (size_t i = 0; same && i < pack.tensors.size(); ++i) {
+        const ncx::Tensor& a = pack.tensors[i];
+        const ncx::Tensor* b = other.find(a.name);
+        same = b && a.shape == b->shape && (swappable_projection(a.name) || (a.code == b->code && a.bytes == b->bytes));
+    }
+    for (size_t i = 0; same && i < pack.experts.size(); ++i) {
+        const ncx::Expert &a = pack.experts[i], &b = other.experts[i];
+        same = a.c1 == b.c1 && a.c2 == b.c2 && a.bytes == b.bytes && a.w2off == b.w2off;
+    }
+    if (!same) {
+        std::fprintf(stderr, "[ncx] swap: %s has another layout\n", path.c_str());
+        return false;
+    }
+    CK(cudaDeviceSynchronize());
+    for (auto& g : seg_graphs) CK(cudaGraphExecDestroy(g.second));  // they hold the old addresses and kernels
+    seg_graphs.clear();
+    auto release = [](QLin& w) {
+        for (void* p : {(void*)w.q, (void*)w.sc, (void*)w.raw, (void*)w.hi, (void*)w.sd, (void*)w.su, (void*)w.bf})
+            if (p) CK(cudaFree(p));
+        w = {};
+    };
+    const size_t scratch = wscratch_elems, trunk = bytes_trunk;
+    P = &other;
+    for (Layer& l : L) {
+        const std::string p = "layers." + std::to_string(l.lid) + ".";
+        if (l.mixer) {
+            QLin& wo = l.mixer == 1 ? l.gdp.wo : l.dsa.wo;
+            const int64_t k = wo.K;
+            release(wo);
+            wo = up_q(p + "attention.wo.weight", H, k);
+        }
+        if (l.ffn == 2) {
+            release(l.sh_w2);
+            l.sh_w2 = up_q(p + "shared_experts.w2.weight", H, IDIM);
+            CK(cudaFree(l.up));
+            l.up = up_bf16(p + "routed_expert_up_proj.weight", H, LAT);
+        }
+    }
+    P = &pack;
+    bytes_trunk = trunk;
+    if (d_stage) { CK(cudaFree(d_stage)); d_stage = nullptr; stage_cap = 0; }
+    if (wscratch_elems > scratch) { std::fprintf(stderr, "[ncx] swap: scratch too small\n"); std::exit(9); }
+    std::fprintf(stderr, "[ncx] swap: now %s (%.2f s)\n", path.c_str(), now_s() - t0);
+    trunk_check("swap");
+    return true;
+}
+
+// NCX_SWAP_CHECK=1: one hash of the swappable projections as they sit on the card, to compare a swap with a normal load.
+void Engine::trunk_check(const char* when) {
+    if (!std::getenv("NCX_SWAP_CHECK")) return;
+    uint64_t h = 1469598103934665603ull;
+    size_t total = 0;
+    std::vector<uint8_t> buf;
+    auto mix = [&](const void* p, size_t n) {
+        if (!p) return;
+        buf.resize(n);
+        CK(cudaMemcpy(buf.data(), p, n, cudaMemcpyDeviceToHost));
+        for (uint8_t b : buf) h = (h ^ b) * 1099511628211ull;
+        total += n;
+    };
+    auto mixq = [&](const QLin& w) {
+        const size_t n = (size_t)w.N * w.K, sb = n / 256;
+        h = (h ^ (uint64_t)w.code) * 1099511628211ull;
+        mix(w.q, n);
+        mix(w.sc, n / 64 * 4);
+        mix(w.raw, w.code == ncx::C_S3_K ? n / 4 : w.is_qsub() ? n / 2 : (size_t)ncx::matrix_bytes(w.code, (uint64_t)w.N, (uint64_t)w.K));
+        mix(w.hi, w.code == ncx::C_S3_K ? n / 8 : n / 32);
+        mix(w.sd, sb * 2);
+        mix(w.su, sb * 4);
+        mix(w.bf, n * 2);
+    };
+    for (const Layer& l : L) {
+        if (l.mixer) mixq(l.mixer == 1 ? l.gdp.wo : l.dsa.wo);
+        if (l.ffn == 2) { mixq(l.sh_w2); mix(l.up, (size_t)H * LAT * 2); }
+    }
+    std::fprintf(stderr, "[ncx] trunk check after %s: %016llx (%.1f MiB)\n", when, (unsigned long long)h, total / 1048576.0);
+}
+
 void Engine::reset() {
     if (pp_on) pp_end();
     pos = 0;
@@ -6374,6 +6503,7 @@ void Engine::run_dsa(Dsa& d, int p0, int T, bool skip_wo) {
 
     const bool eff_kv_is_host = kv_stream_on && (eff_kc == d.kc || eff_vc == d.vc);
     static const bool mqa_wr = !std::getenv("NCX_MQA_WR") || std::atoi(std::getenv("NCX_MQA_WR")) != 0;
+    static const bool mqa_wr_q8 = !std::getenv("NCX_MQA_WR_Q8") || std::atoi(std::getenv("NCX_MQA_WR_Q8")) != 0;
     if (use_planar) {
         const bool ok_p = (kv_type == NcKvType::FP8)
             ? ncx::sm120::kv_attention_fp8_planar(d_dsa_q, (const uint8_t*)d.kc, (const uint8_t*)d.vc,
@@ -6415,7 +6545,8 @@ void Engine::run_dsa(Dsa& d, int p0, int T, bool skip_wo) {
                              d_dsa_o + (size_t)t0 * ATT_HEADS * ATT_HD,
                              d_split_o, d_split_ml, p0 + t0, tb, ATT_HEADS, ATT_HD, st, nullptr, kv_type, sm80);
         }
-    } else if (!(mqa_wr && !eff_kv_is_host && kv_type == NcKvType::BF16 && T > 8 && ncx::launch_mqa_prefill_whole_row(d_dsa_q, (const bf16*)eff_kc, (const bf16*)eff_vc, eff_sparse, DSA_TOPK, d_dsa_o, p0, T, ATT_HEADS, nc_device_sm_version(0), st))) {
+    } else if (!(mqa_wr && !eff_kv_is_host && kv_type == NcKvType::BF16 && T > 8 && ncx::launch_mqa_prefill_whole_row(d_dsa_q, (const bf16*)eff_kc, (const bf16*)eff_vc, eff_sparse, DSA_TOPK, d_dsa_o, p0, T, ATT_HEADS, nc_device_sm_version(0), st)) &&
+               !(mqa_wr_q8 && !eff_kv_is_host && kv_type == NcKvType::Q8_0 && T > 8 && ncx::launch_mqa_prefill_whole_row_q8(d_dsa_q, (const uint8_t*)eff_kc, (const uint8_t*)eff_vc, eff_sparse, DSA_TOPK, d_dsa_o, p0, T, ATT_HEADS, nc_device_sm_version(0), st))) {
         const size_t need_split_slots = (T <= 8) ? (size_t)T * 32 : ((T <= 16 && p0 + T >= 512) ? (size_t)T * 4 : (size_t)T);
         if (!d_split_o || !d_split_ml || need_split_slots > split_slots_cap) {
             std::fprintf(stderr, "[ncx] FATAL: MQA fallback split scratch insufficient (T=%d, p0=%d, pp_on=%d, need=%zu, cap=%zu, ptrs=%p/%p)\n",
@@ -7144,7 +7275,8 @@ int main(int argc, char** argv) {
         cudaSetDeviceFlags(fl);
     }
     int cpu_experts_arg = -1, prefix_cache_arg = 1, max_ckpts_arg = 12;
-    int conv_cache_mib_arg = -1, conv_cache_slots_arg = 12, conv_cache_min_tokens_arg = 1024;  // P09: -1 = auto (40% of free RAM up to 8 GiB, smaller on UMA); --conversation-cache-mib 0 disables
+    strata::core::SessionCacheOptions cache_options;
+    int conv_cache_mib_arg = -1, conv_cache_slots_arg = -1, conv_cache_min_tokens_arg = -1;  // P09: -1 = auto (40% of free RAM up to 8 GiB, smaller on UMA); --conversation-cache-mib 0 disables
     std::string predict_arg;
     int spec_arg = -1;
     bool no_mtp_arg = false, no_look_arg = false, no_pred_arg = false;
@@ -7214,9 +7346,38 @@ int main(int argc, char** argv) {
         else if (a == "--cpu-experts") cpu_experts_arg = std::atoi(nx().c_str());
         else if (a == "--prefix-cache") prefix_cache_arg = std::atoi(nx().c_str());
         else if (a == "--max-ckpts") max_ckpts_arg = std::atoi(nx().c_str());
-        else if (a == "--conversation-cache-mib") conv_cache_mib_arg = std::atoi(nx().c_str());
-        else if (a == "--conversation-cache-slots") conv_cache_slots_arg = std::atoi(nx().c_str());
-        else if (a == "--conversation-cache-min-tokens") conv_cache_min_tokens_arg = std::atoi(nx().c_str());
+#if __cplusplus >= 202002L
+        else if (a == "--conversation-spill-persist") cache_options.conversation_spill_persist = true;
+        else if (a == "--conversation-cache-dir" || a == "--conversation-cache-disk-mib" ||
+                 a == "--conversation-cache-min-free-mib" || a == "--conversation-spill-dir" ||
+                 a == "--conversation-spill-mib" || a == "--conversation-spill-idle-s" || a == "--session-min-free-mib") {
+            try {
+                cache_options.parse_cache_option(a, nx().c_str());
+            } catch (const std::exception&) {
+                std::fprintf(stderr, "ncx: invalid value for %s\n", a.c_str());
+                return 2;
+            }
+        }
+#else
+        else if (a == "--conversation-spill-persist" || a == "--conversation-cache-dir" || a == "--conversation-cache-disk-mib" ||
+                 a == "--conversation-cache-min-free-mib" || a == "--conversation-spill-dir" ||
+                 a == "--conversation-spill-mib" || a == "--conversation-spill-idle-s" || a == "--session-min-free-mib") {
+            std::fprintf(stderr, "ncx: unified caching requires a C++20 build\n");
+            return 2;
+        }
+#endif
+        else if (a == "--conversation-cache-mib" || a == "--conversation-cache-slots" ||
+                 a == "--conversation-cache-min-tokens") {
+            try {
+                const int value = strata::core::SessionCacheOptions::number(a, nx());
+                if (a == "--conversation-cache-mib") conv_cache_mib_arg = value;
+                else if (a == "--conversation-cache-slots") conv_cache_slots_arg = value;
+                else conv_cache_min_tokens_arg = value;
+            } catch (const std::exception& ex) {
+                std::fprintf(stderr, "ncx: %s\n", ex.what());
+                return 2;
+            }
+        }
         else if (a == "--vision") vision_pack = nx();
         else if (a == "--vision-mode") vision_mode = nx();
         else if (a == "--image") image_path = nx();
@@ -7248,6 +7409,7 @@ int main(int argc, char** argv) {
         else if (a == "--peer-share0") peer_share0_arg = std::atof(nx().c_str());
         else if (a == "--vram-gib1") vram_cap1 = std::atof(nx().c_str());
     }
+    cache_options.conversation_cache_mib = conv_cache_mib_arg;
     if (!gpu_ids_arg.empty() || gpus_arg > 0) {
         std::vector<int> req_ids = gpu_ids_arg.empty() ? std::vector<int>{} : parse_ids(gpu_ids_arg);
         const int req_n = std::max(gpus_arg, (int)req_ids.size());
@@ -7349,7 +7511,9 @@ int main(int argc, char** argv) {
             size_t vf0 = 0, vt0 = 0, vf1 = 0, vt1 = 0;
             ncx_mem_info(&vf0, &vt0);
             const double tl = now_s();
-            if (!vision_enc.load(vision_pack, vision_gpu, verr)) { std::fprintf(stderr, "vision load: %s\n", verr.c_str()); return 1; }
+            // Serving text only must not hold the CPU encoder's weights in RAM.
+            const bool defer = cmd == "serve" && !vision_gpu;
+            if (!(defer ? vision_enc.defer(vision_pack, verr) : vision_enc.load(vision_pack, vision_gpu, verr))) { std::fprintf(stderr, "vision load: %s\n", verr.c_str()); return 1; }
             vision_load_s = now_s() - tl;
             ncx_mem_info(&vf1, &vt1);
             if (vision_enc.on_gpu()) {
@@ -7359,7 +7523,9 @@ int main(int argc, char** argv) {
             } else {
                 e.vision_loaded_cpu = true;
             }
-            if (cmd == "serve")
+            if (defer)
+                std::fprintf(stderr, "[ncx] vision encoder on CPU: loads with the first picture\n");
+            else if (cmd == "serve")
                 std::fprintf(stderr, "[ncx] vision encoder on %s: VRAM %.2f GiB, RAM %.2f GiB (%.1fs)\n", vision_enc.on_gpu() ? "GPU" : "CPU", vision_enc.vram_bytes() / 1073741824.0, vision_enc.ram_bytes() / 1073741824.0, vision_load_s);
         } else if (!vision_pack.empty() && vision_gpu) {
             e.vision_gib_plan = 1.9;
@@ -7416,12 +7582,15 @@ int main(int argc, char** argv) {
         }
         g_serve_spec = spec_arg >= 0 ? spec_arg : (e.peer_pool ? (local_covered_hit >= 0.40 ? 1 : 0) : ((covered_hit >= 0.40 || (!e.cpool && e.acfg.spec_mtp)) ? 1 : 0));
         if (g_serve_spec) gdp_hist_setup(e);
+        cache_options.resolve_spill_dir(e.pack.path);
+        if (conv_cache_slots_arg < 0) conv_cache_slots_arg = cache_options.use_spill() ? 4 : 12;
+        if (conv_cache_min_tokens_arg < 0) conv_cache_min_tokens_arg = cache_options.use_spill() ? 0 : 1024;
         if (conv_cache_mib_arg < 0) {
             // P09: auto RAM conversation cache (matching core/conversation_memory.hpp:140-148: 40% of free RAM up to 8 GiB, smaller on UMA, off below 1 GiB).
             ncx_trim_working_set();
             const double avail_b = ncx_host_avail_bytes();
             const int64_t avail_mib = (int64_t)(avail_b / 1048576.0);
-            const int64_t floor_mib = (e.arch.integrated ? 4096 : 2048) + (e.vision_loaded_cpu ? 2048 : 0);
+            const int64_t floor_mib = cache_options.use_spill() ? cache_options.conversation_cache_min_free_mib : (e.arch.integrated ? 4096 : 2048) + (e.vision_loaded_cpu ? 2048 : 0);
             const int64_t usable = avail_mib - floor_mib;
             int64_t mib = 0;
             if (usable > 0) {
@@ -7435,8 +7604,27 @@ int main(int argc, char** argv) {
                              conv_cache_mib_arg, avail_b / 1073741824.0, e.arch.integrated ? ", UMA" : "");
         }
         std::fprintf(stderr, "[ncx] serve: speculative decode %s (experts in VRAM %.0f%%, expected hit mass %.0f%%)\n", g_serve_spec ? "on" : "off", 100.0 * covered, 100.0 * covered_hit);
+        cache_options.conversation_cache_mib = conv_cache_mib_arg;
+        try {
+            cache_options.validate_cache_options();
+        } catch (const std::exception& ex) {
+            std::fprintf(stderr, "ncx: %s\n", ex.what());
+            return 2;
+        }
+        auto key_of = [&](const std::string& path) -> uint64_t {
+            uint64_t model_key = 0;
+#if __cplusplus >= 202002L
+            if (cache_options.conversation_spill_persist) {
+                model_key = strata::core::session_file_key(path, 0x4e4358000001ull);
+                model_key = strata::core::session_file_key(dmtp_path, model_key);
+                model_key = strata::core::session_file_key(vision_pack, model_key);
+            }
+#endif
+            return model_key;
+        };
+        e.trunk_check("load");
         return run_serve_ncx(e, tmax, prefix_cache_arg != 0, max_ckpts_arg, vision_pack.empty() ? nullptr : &vision_enc,
-                             conv_cache_mib_arg, conv_cache_slots_arg, conv_cache_min_tokens_arg);
+                             conv_cache_mib_arg, conv_cache_slots_arg, conv_cache_min_tokens_arg, &cache_options, key_of);
     }
     if (cmd == "image") {
         // image --vision VPACK [--vision-mode auto|gpu|cpu] --image PATH --ids-file F (prompt ids with the [IMG]=10 placeholders) --gen N

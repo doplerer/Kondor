@@ -8,7 +8,7 @@
 
 The models tuned so far. More will come as better ones appear for this kind of PC.
 
-<details open>
+<details>
 <summary><img src="../docs/media/models/mistral.svg" width="22" alt="" align="middle"> &nbsp;<b>Mistral 5 Nano 95B</b> (NemoChonk-Nano-95B-A7B)</summary>
 
 | | |
@@ -54,30 +54,83 @@ Strata is for everyone: many models, many cards, every system. Kondor picks a fe
 
 ## Problems it solves
 
-| The problem | What Kondor does | Before → after |
-|---|---|---:|
-| Going from one agent to another read the whole conversation again | Keeps conversations on the SSD, also after closing | 150 → **5 s** with 260,000 tokens |
-| Every new agent read the same instructions | They share the common start | read **once** |
-| Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle |
-| Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** |
-| The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** |
+### Several agents and long conversations
 
-**[All the problems](kondor/PROBLEMS.md)**, by subject and version.
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| Going from one agent to another read the whole conversation again | Keeps conversations on the SSD, also after closing | 150 → **5 s** with 260,000 tokens | ji-tz, beforetheflood, erkineren, TobbyTravel | 1.0.0 |
+| Every new agent read the same instructions | They share the common start | read **once** | doplerer | 1.0.0 |
+| Stopping a long reading lost all of it | What was read is kept | goes on from there | doplerer | 1.0.0 |
 
-<sub>With Mistral 5 Nano. Each one measured on the same PC when it was added, against the version just before it, so they do not add up.</sub>
+### Reading
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| A long prompt was read below what the card can do | Fast kernels for these model files | 2,899 → **4,550–4,950 tok/s** with 128,000 tokens | Makdok, mlg583 | 1.0.0 |
+| Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** with 383,000 tokens | doplerer | 1.0.0 |
+| Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** | franktheglock, arianwen27 | 1.0.0 |
+
+### Writing
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| Writing waited for the processor at every step | One job per step for the card | 132 → **166 tok/s** | Makdok, mlg583, doplerer | 1.0.0 |
+| Giving back a file with small changes wrote it all again, word by word | Copies up to 256 tokens at once | 1.5 to **2.4×** | ShualYearot | 1.0.0 |
+
+### Memory and disk
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle | Lokza, doplerer | 1.0.0 |
+| Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** | doplerer | 1.0.0 |
+| Changing between two variants of a model loaded everything again | Loads only the parts that differ | 18 → **1 s** | doplerer | 1.0.0 |
+
+### Pictures
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** | Niko1221, doplerer | 1.0.0 |
+| A long prompt with a picture lost the fast reading | It is used there too | 38.5 → **29.9 s** to the first word, 128,000 tokens | ibbobud | 1.0.0 |
+
+### Already in Strata
+
+Also part of Kondor, and now in Strata for everyone.
+
+| The problem | What changed | Before → after | By | In Strata since |
+|---|---|---:|---|---|
+| Loading the model read its experts one after another | Reads them ahead, several at a time | 13.9 → **11.0 s** | doplerer | [0.2.47](https://github.com/Niko1221/Strata/pull/12228) |
+| Experts on the processor waited for the RAM | Asks for the next rows in advance | 4 to **25 %** less time | doplerer | [0.2.47](https://github.com/Niko1221/Strata/pull/12249) |
+| A few answers could contain unnamed tokens | They are never written | none | TsarSecurity | [0.2.47](https://github.com/Niko1221/Strata/pull/12029) |
+
+<sub>With Mistral 5 Nano. Each one measured on the same PC when it was added, against the version just before it, so they do not add up. The same list, on its own page: [PROBLEMS.md](kondor/PROBLEMS.md).</sub>
 
 ## What it adds to Strata, and who made it
 
-| Improvement | By | Commit |
-|---|---|---|
-| Fast kernels for these model files | [Makdok](https://github.com/Makdok/antchonk), brought to Strata by mlg583 | [`353f36c`](https://github.com/mlg583/Strata/commit/353f36c32) |
-| Writing in one job per step | Makdok, brought to Strata by mlg583 | [`eb70c4c`](https://github.com/mlg583/Strata/commit/eb70c4c92) |
-| One copy of each expert: the idea | Lokza | [`bf05f9f`](https://github.com/Niko1221/Strata/commit/bf05f9fb1) |
-| One copy of each expert: this version, with idle release | doplerer, with Lokza | [`7b92d22`](https://github.com/doplerer/kondor/commit/7b92d22e6) |
-| Conversations on the SSD | ji-tz, beforetheflood, erkineren, TobbyTravel | [`d7e64cd`](https://github.com/Niko1221/Strata/commit/d7e64cd70) [`2df70e0`](https://github.com/Niko1221/Strata/commit/2df70e0af) [`8eac79e`](https://github.com/Niko1221/Strata/commit/8eac79e60) [`eed0232`](https://github.com/Niko1221/Strata/commit/eed02329c) |
-| Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) |
+| Improvement | By | Commit | In Strata | In Kondor since |
+|---|---|---|---|---|
+| Fast kernels for these model files | [Makdok](https://github.com/Makdok/antchonk), brought to Strata by mlg583 | [`353f36c`](https://github.com/mlg583/Strata/commit/353f36c32) | no | 1.0.0 |
+| Writing in one job per step | Makdok, brought to Strata by mlg583 | [`eb70c4c`](https://github.com/mlg583/Strata/commit/eb70c4c92) | [proposed](https://github.com/Niko1221/Strata/issues/12544) | 1.0.0 |
+| The same, with the compact `q8_0` memory | doplerer | [`a532b0e`](https://github.com/doplerer/kondor/commit/a532b0e9f) | [after the previous one](https://github.com/Niko1221/Strata/issues/12544) | 1.0.0 |
+| One copy of each expert: the idea | Lokza | [`bf05f9f`](https://github.com/Niko1221/Strata/commit/bf05f9fb1) | [10871](https://github.com/Niko1221/Strata/pull/10871), open | 1.0.0 |
+| One copy of each expert: this version, with idle release | doplerer, with Lokza | [`7b92d22`](https://github.com/doplerer/kondor/commit/7b92d22e6) | [offered](https://github.com/Niko1221/Strata/pull/10871) | 1.0.0 |
+| Conversations on the SSD | ji-tz, beforetheflood, erkineren, TobbyTravel | [`d7e64cd`](https://github.com/Niko1221/Strata/commit/d7e64cd70) [`2df70e0`](https://github.com/Niko1221/Strata/commit/2df70e0af) [`8eac79e`](https://github.com/Niko1221/Strata/commit/8eac79e60) [`eed0232`](https://github.com/Niko1221/Strata/commit/eed02329c) | [11616](https://github.com/Niko1221/Strata/pull/11616), open | 1.0.0 |
+| Common start shared between agents | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | no | 1.0.0 |
+| Whole-row attention when reading | brandostrong | [`594dceb`](https://github.com/Niko1221/Strata/commit/594dceb54) | [11038](https://github.com/Niko1221/Strata/pull/11038), open | 1.0.0 |
+| Fast reading up to 524,288 tokens | doplerer | [`a4e3656`](https://github.com/doplerer/kondor/commit/a4e365661) | [in antchonk 0.3.1](https://github.com/Makdok/antchonk/pull/10) | 1.0.0 |
+| Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) | [11637](https://github.com/Niko1221/Strata/pull/11637), open | 1.0.0 |
+| Faster solve when reading | ShualYearot | [`722d52d`](https://github.com/Niko1221/Strata/commit/722d52d2f) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/11598) | 1.0.0 |
+| Margin of video memory on Windows | franktheglock, arianwen27 | [`3cf6cf3`](https://github.com/Niko1221/Strata/commit/3cf6cf36e) [`70e8ea2`](https://github.com/Niko1221/Strata/commit/70e8ea2bc) | [12148](https://github.com/Niko1221/Strata/pull/12148), open | 1.0.0 |
+| Strata's picture reader on the card, made safe with one copy of each expert | doplerer | [`fcd7325`](https://github.com/doplerer/kondor/commit/fcd73252c) | goes with the exchange | 1.0.0 |
+| Fast reading of prompts with pictures | ibbobud | [`ab830e7`](https://github.com/Niko1221/Strata/commit/ab830e7f4) | [11861](https://github.com/Niko1221/Strata/pull/11861), open | 1.0.0 |
+| Full SSD speed on Windows | doplerer | [`adcdd33`](https://github.com/doplerer/kondor/commit/adcdd3388) [`fff0921`](https://github.com/doplerer/kondor/commit/fff092192) | [explained](https://github.com/Niko1221/Strata/pull/10871) | 1.0.0 |
+| Larger vocabulary and steadier timing for drafts | Alon-W | [`6d3b868`](https://github.com/Niko1221/Strata/commit/6d3b86897) [`f699cd2`](https://github.com/Niko1221/Strata/commit/f699cd20d) | [11699](https://github.com/Niko1221/Strata/pull/11699), open; timing [since 0.2.47](https://github.com/Niko1221/Strata/pull/11696) | 1.0.0 |
+| Skipping empty lanes | SvenMeyer | [`0fef61c`](https://github.com/Niko1221/Strata/commit/0fef61c1b) | [11442](https://github.com/Niko1221/Strata/pull/11442), open | 1.0.0 |
+| Never writing unnamed tokens | TsarSecurity | [`08dc6bf`](https://github.com/Niko1221/Strata/commit/08dc6bf61) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/12029) | 1.0.0 |
+| Changing between two variants of a model without loading it again | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | [explained](https://github.com/Niko1221/Strata/issues/7680) | 1.0.0 |
+| Reading the experts ahead, several at a time | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/12228) | 1.0.0 |
+| Next rows in advance for experts on the processor | doplerer | [`fa1ea1c`](https://github.com/doplerer/kondor/commit/fa1ea1cad) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/12249) | 1.0.0 |
 
-Also with work by Alon-W, arianwen27, brandostrong, franktheglock, ibbobud, SvenMeyer and TsarSecurity. **[Every improvement, its author and its commits](kondor/CREDITS.md)**.
+<sub>Many of these are open proposals to Strata, and they belong to their authors: discuss them there. The state in Strata is that of 30 December 2026. The same list, on its own page: [CREDITS.md](kondor/CREDITS.md).</sub>
 
 MIT licence, like Strata and antchonk. AI-assisted code. The model files are not included. Not affiliated with Strata, Mistral, ISTA-DASLab or NVIDIA.
 

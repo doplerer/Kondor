@@ -47,6 +47,8 @@
 #ifndef NCX_VERSION
 #define NCX_VERSION "0.2.35-ncx"
 #endif
+// Kondor's own version. NCX_VERSION stays Strata's: it is part of the key of the saved conversations.
+#define KONDOR_VERSION "1.0.0"
 
 #include <algorithm>
 #include <atomic>
@@ -8636,7 +8638,7 @@ int main(int argc, char** argv) {
 #if defined(STRATA_USE_HIP)
         std::printf("strata-nemochonk %s (ncx runtime, NemoChonk .strata v3.1, HIP)\n", NCX_VERSION);
 #else
-        std::printf("strata-nemochonk %s (ncx runtime, NemoChonk .strata v3.1, CUDA)\n", NCX_VERSION);
+        std::printf("strata-nemochonk %s (Kondor %s, ncx runtime, NemoChonk .strata v3.1, CUDA)\n", NCX_VERSION, KONDOR_VERSION);
 #endif
         return 0;
     }
@@ -8651,6 +8653,7 @@ int main(int argc, char** argv) {
         }
         if (cmd.empty()) { std::fprintf(stderr, "ncx: no command (use serve / --serve, --info FILE, --version)\n"); return 1; }
     }
+    if (cmd == "serve") std::fprintf(stderr, "[ncx] Kondor %s, on the engine of Strata (%s)\n", KONDOR_VERSION, NCX_VERSION);
     if (cmd == "pptest") return cmd_pptest();  // sp-pp-trunk: INT8 MMA trunk prefill GEMM unit test (no model)
     if (cmd == "gbench") return ncx::gemv_bench_main();  // trunk GEMV microbench (no model)
 #if defined(STRATA_USE_HIP)

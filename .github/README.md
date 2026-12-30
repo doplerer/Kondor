@@ -28,9 +28,9 @@ Kondor downloads the three files by itself and uses the settings of the benchmar
 
 The Andean condor is one of the heaviest birds that fly, and it flaps its wings for about 1 % of the flight. That is the idea: **a huge model, on a normal PC, wasting nothing.**
 
-Strata is for everyone: many models, many cards, every system. Kondor picks a few models at a time and takes them to the extreme. It does not replace Strata. It lets you use these improvements today, while they make their way into Strata: what works here is offered there, and [some](https://github.com/Niko1221/Strata/pull/12228) [of it](https://github.com/Niko1221/Strata/pull/12249) already ships with it.
+**Kondor does not pick models at random.** It takes the best one that runs on this kind of PC and squeezes everything out of it. When a better one comes out, Kondor moves on to it, and the earlier ones are no longer tuned.
 
-**For a model that is not in the list above, or for another card, use [Strata](https://github.com/Niko1221/Strata).**
+Strata is for everyone: many models, many cards, every system. Kondor does not replace it: what works here is offered there, and [some](https://github.com/Niko1221/Strata/pull/12228) [of it](https://github.com/Niko1221/Strata/pull/12249) already ships with it. **For any other model or card, use [Strata](https://github.com/Niko1221/Strata).**
 
 ## Benchmarks
 

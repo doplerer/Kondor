@@ -25,7 +25,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does one t
 | **RAM** held while working | 15.9 GB | **14.9 GB** | |
 | Facts found in 128,000 tokens | **19 of 21** | 17 to 18 of 21 | |
 
-<sub>RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11, 30 December 2026. Same file ([GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), with the weights of a community variant), same prompts, same drafter; average of two runs each, alternated. Energy is that of the card alone. Strata ran with 11.5 GB of RAM for experts and without its picture reader; with the 13 GB that Kondor uses, less than 1 GB stayed free. The facts are a small sample. This is one PC: yours will differ.</sub>
+<sub>RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11, 30 December 2026. Same file ([GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), with the weights of a community variant), same prompts, same drafter; average of two runs each, alternated. Energy is that of the card alone. These answers are greedy; at temperature 1, writing gave 101 and 174 tok/s. Strata ran with 11.5 GB of RAM for experts and without its picture reader; with the 13 GB that Kondor uses, less than 1 GB stayed free. The facts are a small sample. This is one PC: yours will differ.</sub>
 
 ## Problems it solves
 
@@ -37,6 +37,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does one t
 | Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** |
 | Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** |
 | Writing waited for the processor at every step | One job per step for the card | 132 → **166 tok/s** |
+| The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** |
 | Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** |
 
 <sub>Each one measured on the same PC when it was added, against the version just before it, so they do not add up.</sub>
@@ -57,6 +58,8 @@ Strata is for everyone: many models, many cards, every system. Kondor does one t
 | Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) |
 | Faster solve when reading | ShualYearot | [`722d52d`](https://github.com/Niko1221/Strata/commit/722d52d2f) |
 | Margin of video memory on Windows | franktheglock, arianwen27 | [`3cf6cf3`](https://github.com/Niko1221/Strata/commit/3cf6cf36e) [`70e8ea2`](https://github.com/Niko1221/Strata/commit/70e8ea2bc) |
+| Strata's picture reader on the card, made safe with one copy of each expert | doplerer | [`fcd7325`](https://github.com/doplerer/kondor/commit/fcd73252c) |
+| Fast reading of prompts with pictures | ibbobud | [`ab830e7`](https://github.com/Niko1221/Strata/commit/ab830e7f4) |
 | Full SSD speed on Windows | doplerer | [`adcdd33`](https://github.com/doplerer/kondor/commit/adcdd3388) [`fff0921`](https://github.com/doplerer/kondor/commit/fff092192) |
 | Larger vocabulary and steadier timing for drafts | Alon-W | [`6d3b868`](https://github.com/Niko1221/Strata/commit/6d3b86897) [`f699cd2`](https://github.com/Niko1221/Strata/commit/f699cd20d) |
 | Skipping empty lanes | SvenMeyer | [`0fef61c`](https://github.com/Niko1221/Strata/commit/0fef61c1b) |

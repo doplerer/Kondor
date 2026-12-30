@@ -26,4 +26,4 @@ These parts are off unless you set them as environment variables. The values are
 | `NCX_CPU_MAX_PAGEABLE` | 4 | The same, for those read from the SSD |
 | `NCX_MTP_HOT_EXPERTS` | 512 | Keeps the whole drafter on the card |
 
-Engine options: `--ctx 458752 --kv q8_0 --kv-resident 0 --ram-gib 13 --vram-reserve-mib 1792`. For conversations on the SSD, add `--conversation-spill-dir FOLDER --conversation-spill-mib 51200 --conversation-spill-persist`, with one folder per model.
+Engine options: `--ctx 458752 --kv q8_0 --kv-resident 0 --ram-gib 13 --vram-reserve-mib 1792`. For pictures, `--vision FILE --vision-mode gpu`. For conversations on the SSD, add `--conversation-spill-dir FOLDER --conversation-spill-mib 51200 --conversation-spill-persist`, with one folder per model.

@@ -62,14 +62,14 @@ void launch_sum(const Src* src, const float* y, const float* y_host, const float
 void launch_to_host(void* host, const void* dev, size_t bytes, cudaStream_t st);
 void to_host_preload();  // the driver would load the kernel at its first launch, and hold the copies back for that time too
 
-// ---- the rows of a DSA layer at the positions held by dev[row] ----
-void launch_dsa_append(const __nv_bfloat16* k, const __nv_bfloat16* v, const __nv_bfloat16* ik, __nv_bfloat16* kc, __nv_bfloat16* vc, __nv_bfloat16* ikc, const Dev* dev, int rows,
+// ---- the rows of a DSA layer at the positions held by dev[row]; the cache kc / vc is BF16 or, with q8, Q8_0 ----
+void launch_dsa_append(const __nv_bfloat16* k, const __nv_bfloat16* v, const __nv_bfloat16* ik, void* kc, void* vc, bool q8, __nv_bfloat16* ikc, const Dev* dev, int rows,
                        cudaStream_t st);
 // scores: [rows][stride]
 void launch_dsa_scores(const __nv_bfloat16* q, const __nv_bfloat16* w, const __nv_bfloat16* ikc, float* scores, size_t stride, const Dev* dev, int heads, int rows, cudaStream_t st);
 void launch_dsa_topk(const float* scores, size_t stride, int32_t* out, const Dev* dev, int topk, int rows, cudaStream_t st);
 // sel: the topk chosen rows, or null = every row up to the position. Scratch per row: [16 * 32 * 256] and [16 * 32 * 2] floats.
-void launch_dsa_attention(const __nv_bfloat16* q, const __nv_bfloat16* kc, const __nv_bfloat16* vc, const int32_t* sel, int topk, __nv_bfloat16* out, float* part_o, float* part_ml,
+void launch_dsa_attention(const __nv_bfloat16* q, const void* kc, const void* vc, bool q8, const int32_t* sel, int topk, __nv_bfloat16* out, float* part_o, float* part_ml,
                           const Dev* dev, int rows, cudaStream_t st);
 
 }  // namespace ncx::c2

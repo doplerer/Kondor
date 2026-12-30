@@ -55,7 +55,7 @@ bool Engine::c2_ready(int M) {
     if (!wanted || !pack.is_gguf || tier.full || tier.direct_pin || peer || !cpool || !cpu_experts_on || !early_on || !d_tab_all || !stc || tier.nhot_active <= 0) return false;
     if (pp_on || img_active || prof || record_hist != (M > 1) || route_trace || tap_cb || sub_cb || !taps_dir.empty() || f16tc) return false;
     if (M < 1 || M > ncx::c2::ROWS || M > Tmax || M > logit_rows || idx_scores_elems < (size_t)M * (((size_t)max_ctx + 3) & ~(size_t)3)) return false;
-    if (kv_type != NcKvType::BF16 || (emb_row_bytes & 15) || (size_t)M * emb_row_bytes > (size_t)ncx::c2::EMB_MAX || split_slots_cap < (size_t)M * 32 || !d_split_o || !d_split_ml || !d_idx_scores)
+    if ((kv_type != NcKvType::BF16 && kv_type != NcKvType::Q8_0) || (emb_row_bytes & 15) || (size_t)M * emb_row_bytes > (size_t)ncx::c2::EMB_MAX || split_slots_cap < (size_t)M * 32 || !d_split_o || !d_split_ml || !d_idx_scores)
         return false;
     if (M > 1 && !(pos + 1 > DSA_TOPK || pos + M <= DSA_TOPK)) return false;  // every row of a window reads the cache in the same way
     if (c2) {
@@ -109,7 +109,7 @@ void Engine::c2_mixer(Layer& l, bool sel, int M) {
     const ncx::c2::Dev* dev = c2->dev;
     dsa_in(d, M);
     nc_layernorm_bf16(d_idx_k, d.kn_w, d.kn_b, d_idx_kn, M, IDX_HD, DSA_EPS, st);
-    ncx::c2::launch_dsa_append(d_dsa_k, d_dsa_v, d_idx_kn, (bf16*)d.kc, (bf16*)d.vc, d.ikc, dev, M, st);
+    ncx::c2::launch_dsa_append(d_dsa_k, d_dsa_v, d_idx_kn, d.kc, d.vc, kv_type == NcKvType::Q8_0, d.ikc, dev, M, st);
     if (sel) {
         const size_t stride = ((size_t)max_ctx + 3) & ~(size_t)3;
         bf16_linear(d_normed, d.idx_wp, d_idx_w, M, IDX_HEADS, H);
@@ -118,7 +118,7 @@ void Engine::c2_mixer(Layer& l, bool sel, int M) {
         ncx::c2::launch_dsa_scores(d_idx_q, d_idx_w, d.ikc, d_idx_scores, stride, dev, IDX_HEADS, M, st);
         ncx::c2::launch_dsa_topk(d_idx_scores, stride, d_idx_topk, dev, DSA_TOPK, M, st);
     }
-    ncx::c2::launch_dsa_attention(d_dsa_q, (const bf16*)d.kc, (const bf16*)d.vc, sel ? d_idx_topk : nullptr, DSA_TOPK, d_dsa_o, d_split_o, d_split_ml, dev, M, st);
+    ncx::c2::launch_dsa_attention(d_dsa_q, d.kc, d.vc, kv_type == NcKvType::Q8_0, sel ? d_idx_topk : nullptr, DSA_TOPK, d_dsa_o, d_split_o, d_split_ml, dev, M, st);
     qlin_write(d.wo, d_dsa_o, M, false, l.a_write, l.a_ret, d_mixer, nullptr);
 }
 

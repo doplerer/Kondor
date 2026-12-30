@@ -9,7 +9,19 @@ cmake --build build --target ncx
 
 The result, `build\ncx.exe`, is the engine that Strata calls `strata-nemochonk.exe`. It has only been built for `86`, the RTX 30 series. `ncx.exe --version` says which Kondor it is.
 
+## Run
+
+Install [Strata](https://github.com/Niko1221/Strata) and start Mistral 5 Nano with it once: Kondor uses its program and the libraries of its engine. Then:
+
+```bat
+python .github\kondor\kondor.py --engine build\ncx.exe --model-path D:\models\NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf
+```
+
+Keep the DMTP5 and Vision files in the folder of the model, and the CUDA 13 libraries in `PATH`. Other options go to `strata launch`, such as `--port 8090`. Strata may say that it does not know a few options: they belong to this engine and they work. `strata launch --stop` closes it. Strata's own engine stays as it was, and starting Strata as usual uses it.
+
 ## Settings
+
+`kondor.py` sets all of these.
 
 These parts are off unless you set them as environment variables. The values are the ones used for the benchmarks:
 
@@ -26,4 +38,4 @@ These parts are off unless you set them as environment variables. The values are
 | `NCX_CPU_MAX_PAGEABLE` | 4 | The same, for those read from the SSD |
 | `NCX_MTP_HOT_EXPERTS` | 512 | Keeps the whole drafter on the card |
 
-Engine options: `--ctx 458752 --kv q8_0 --kv-resident 0 --ram-gib 13 --vram-reserve-mib 1792`. For pictures, `--vision FILE --vision-mode gpu`. If Strata launches the engine, ask it for `--vision cpu --set vision-mode=gpu`: with `--vision gpu` it also holds 1.9 GB of video memory back, which Kondor does not need. For conversations on the SSD, add `--conversation-spill-dir FOLDER --conversation-spill-mib 51200 --conversation-spill-persist`, with one folder per model.
+Engine options: `--ctx 458752 --kv q8_0 --kv-resident 0 --ram-gib 13 --vram-reserve-mib 1792`. For pictures, `--vision FILE --vision-mode gpu`. If you launch it through Strata yourself, ask for `--vision cpu --set vision-mode=gpu`: with `--vision gpu` it also holds 1.9 GB of video memory back, which Kondor does not need. For conversations on the SSD, add `--conversation-spill-dir FOLDER --conversation-spill-mib 51200 --conversation-spill-persist`, with one folder per model.

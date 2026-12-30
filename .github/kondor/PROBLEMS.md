@@ -1,0 +1,53 @@
+# Problems it solves
+
+Everything Kondor fixes or speeds up, with the version that brought it. The newest go on top of each section. Who made each part, with its commits, is in [CREDITS.md](CREDITS.md).
+
+Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) when the change was added, against the version just before it, so they do not add up. For Kondor as a whole against Strata, see [BENCHMARKS.md](BENCHMARKS.md).
+
+## Several agents and long conversations
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| Going from one agent to another read the whole conversation again | Keeps conversations on the SSD, also after closing | 150 → **5 s** with 260,000 tokens | ji-tz, beforetheflood, erkineren, TobbyTravel | 1.0.0 |
+| Every new agent read the same instructions | They share the common start | read **once** | doplerer | 1.0.0 |
+| Stopping a long reading lost all of it | What was read is kept | goes on from there | doplerer | 1.0.0 |
+
+## Reading
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| A long prompt was read below what the card can do | Fast kernels for these model files | 2,899 → **4,550–4,950 tok/s** with 128,000 tokens | Makdok, mlg583 | 1.0.0 |
+| Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** with 383,000 tokens | doplerer | 1.0.0 |
+| Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** | franktheglock, arianwen27 | 1.0.0 |
+
+## Writing
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| Writing waited for the processor at every step | One job per step for the card | 132 → **166 tok/s** | Makdok, mlg583, doplerer | 1.0.0 |
+| Giving back a file with small changes wrote it all again, word by word | Copies up to 256 tokens at once | 1.5 to **2.4×** | ShualYearot | 1.0.0 |
+
+## Memory and disk
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle | Lokza, doplerer | 1.0.0 |
+| Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** | doplerer | 1.0.0 |
+| Changing between two variants of a model loaded everything again | Loads only the parts that differ | 18 → **1 s** | doplerer | 1.0.0 |
+
+## Pictures
+
+| The problem | What Kondor does | Before → after | By | Since |
+|---|---|---:|---|---|
+| The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** | Niko1221, doplerer | 1.0.0 |
+| A long prompt with a picture lost the fast reading | It is used there too | 38.5 → **29.9 s** to the first word, 128,000 tokens | ibbobud | 1.0.0 |
+
+## Already in Strata
+
+Also part of Kondor, and now in Strata for everyone.
+
+| The problem | What changed | Before → after | By | In Strata since |
+|---|---|---:|---|---|
+| Loading the model read its experts one after another | Reads them ahead, several at a time | 13.9 → **11.0 s** | doplerer | [0.2.47](https://github.com/Niko1221/Strata/pull/12228) |
+| Experts on the processor waited for the RAM | Asks for the next rows in advance | 4 to **25 %** less time | doplerer | [0.2.47](https://github.com/Niko1221/Strata/pull/12249) |
+| A few answers could contain unnamed tokens | They are never written | none | TsarSecurity | [0.2.47](https://github.com/Niko1221/Strata/pull/12029) |

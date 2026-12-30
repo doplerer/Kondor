@@ -4,13 +4,39 @@
 
 > **Thank you, [Niko1221](https://github.com/Niko1221).** Strata made this possible, and Kondor stands on it. If Kondor is useful to you, [support Strata](https://github.com/sponsors/Niko1221).
 
+## Models
+
+The models tuned so far. More will come as better ones appear for this kind of PC.
+
+<details open>
+<summary><img src="../docs/media/models/mistral.svg" width="22" alt="" align="middle"> &nbsp;<b>Mistral 5 Nano 95B</b> (NemoChonk-Nano-95B-A7B)</summary>
+
+| | |
+|---|---|
+| **File** | [ISTA-DASLab GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), 3.00 bpw, 34.5 GiB. In its authors' tests it keeps 99.8 % of the original model |
+| **Companions** | DMTP-5 drafter (1.0 GiB) and picture reader (1.6 GiB), from [Strata](https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata) |
+| **PC** | 24 GB card, 32 GB of RAM, NVMe SSD, Windows. Tested on an RTX 3090 |
+| **On the card** | 15.4 GiB of experts, 2.4 GiB of the rest of the model, the drafter and the conversation. 1.8 GiB stays free |
+| **In RAM** | 13 GiB of experts. The last 8 % of them stay on the SSD |
+| **Context** | 458,752 tokens in `q8_0`, up to 2.7 GiB of video memory |
+
+With [Strata](https://github.com/Niko1221/Strata) installed and [Kondor built](kondor/BUILD.md), and the three files in one folder:
+
+```bat
+python .github\kondor\kondor.py --engine build\ncx.exe --model-path D:\models\NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf
+```
+
+It opens a server for your apps with the settings of the benchmarks below. [What each setting does](kondor/BUILD.md#settings).
+
+</details>
+
 ## Why Kondor
 
 The Andean condor is one of the heaviest birds that fly, and it flaps its wings for about 1 % of the flight. That is the idea: **a huge model, on a normal PC, wasting nothing.**
 
 Strata is for everyone: many models, many cards, every system. Kondor picks a few models at a time and takes them to the extreme. It does not replace Strata. It lets you use these improvements today, while they make their way into Strata: what works here is offered there, and [some](https://github.com/Niko1221/Strata/pull/12228) [of it](https://github.com/Niko1221/Strata/pull/12249) already ships with it.
 
-**For a model that is not in the benchmarks below, or for another card, use [Strata](https://github.com/Niko1221/Strata).**
+**For a model that is not in the list above, or for another card, use [Strata](https://github.com/Niko1221/Strata).**
 
 ## Benchmarks
 
@@ -40,10 +66,9 @@ Strata is for everyone: many models, many cards, every system. Kondor picks a fe
 | Every new agent read the same instructions | They share the common start | read **once** |
 | Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle |
 | Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** |
-| Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** |
-| Writing waited for the processor at every step | One job per step for the card | 132 → **166 tok/s** |
 | The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** |
-| Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** |
+
+**[All the problems](kondor/PROBLEMS.md)**, by subject and version.
 
 <sub>With Mistral 5 Nano. Each one measured on the same PC when it was added, against the version just before it, so they do not add up.</sub>
 
@@ -53,24 +78,12 @@ Strata is for everyone: many models, many cards, every system. Kondor picks a fe
 |---|---|---|
 | Fast kernels for these model files | [Makdok](https://github.com/Makdok/antchonk), brought to Strata by mlg583 | [`353f36c`](https://github.com/mlg583/Strata/commit/353f36c32) |
 | Writing in one job per step | Makdok, brought to Strata by mlg583 | [`eb70c4c`](https://github.com/mlg583/Strata/commit/eb70c4c92) |
-| The same, with the compact `q8_0` memory | doplerer | [`a532b0e`](https://github.com/doplerer/kondor/commit/a532b0e9f) |
 | One copy of each expert: the idea | Lokza | [`bf05f9f`](https://github.com/Niko1221/Strata/commit/bf05f9fb1) |
 | One copy of each expert: this version, with idle release | doplerer, with Lokza | [`7b92d22`](https://github.com/doplerer/kondor/commit/7b92d22e6) |
 | Conversations on the SSD | ji-tz, beforetheflood, erkineren, TobbyTravel | [`d7e64cd`](https://github.com/Niko1221/Strata/commit/d7e64cd70) [`2df70e0`](https://github.com/Niko1221/Strata/commit/2df70e0af) [`8eac79e`](https://github.com/Niko1221/Strata/commit/8eac79e60) [`eed0232`](https://github.com/Niko1221/Strata/commit/eed02329c) |
-| Common start shared between agents | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) |
-| Whole-row attention when reading | brandostrong | [`594dceb`](https://github.com/Niko1221/Strata/commit/594dceb54) |
-| Fast reading up to 524,288 tokens | doplerer | [`a4e3656`](https://github.com/doplerer/kondor/commit/a4e365661) |
 | Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) |
-| Faster solve when reading | ShualYearot | [`722d52d`](https://github.com/Niko1221/Strata/commit/722d52d2f) |
-| Margin of video memory on Windows | franktheglock, arianwen27 | [`3cf6cf3`](https://github.com/Niko1221/Strata/commit/3cf6cf36e) [`70e8ea2`](https://github.com/Niko1221/Strata/commit/70e8ea2bc) |
-| Strata's picture reader on the card, made safe with one copy of each expert | doplerer | [`fcd7325`](https://github.com/doplerer/kondor/commit/fcd73252c) |
-| Fast reading of prompts with pictures | ibbobud | [`ab830e7`](https://github.com/Niko1221/Strata/commit/ab830e7f4) |
-| Full SSD speed on Windows | doplerer | [`adcdd33`](https://github.com/doplerer/kondor/commit/adcdd3388) [`fff0921`](https://github.com/doplerer/kondor/commit/fff092192) |
-| Larger vocabulary and steadier timing for drafts | Alon-W | [`6d3b868`](https://github.com/Niko1221/Strata/commit/6d3b86897) [`f699cd2`](https://github.com/Niko1221/Strata/commit/f699cd20d) |
-| Skipping empty lanes | SvenMeyer | [`0fef61c`](https://github.com/Niko1221/Strata/commit/0fef61c1b) |
-| Never writing unnamed tokens | TsarSecurity | [`08dc6bf`](https://github.com/Niko1221/Strata/commit/08dc6bf61) |
 
-Many of these are open proposals to Strata, and they belong to their authors: discuss them there. If one is yours and you want something changed here, open an issue.
+Also with work by Alon-W, arianwen27, brandostrong, franktheglock, ibbobud, SvenMeyer and TsarSecurity. **[Every improvement, its author and its commits](kondor/CREDITS.md)**.
 
 ## Try it
 

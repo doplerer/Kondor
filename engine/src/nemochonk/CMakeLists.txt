@@ -231,6 +231,14 @@ target_link_libraries(ncx PRIVATE nemochonk_core ncx_zstd)
 set_source_files_properties(ncx/ncx_c2_step.cu ncx/ncx_c2_dsa_pp.cu PROPERTIES COMPILE_OPTIONS "--use_fast_math")  # the attention kernels of nc_kernels.cu, same bits
 target_compile_options(ncx PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 --expt-relaxed-constexpr -lineinfo>
   $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<BOOL:${NEMOCHONK_PTXAS_VERBOSE}>>:--ptxas-options=-v>)
+# checks and timings of ncx_c2_dsa_pp.cu, from antchonk (MIT); usage at the top of the file
+add_executable(ncx_c2_dsa_pp_test EXCLUDE_FROM_ALL ncx/ncx_c2_dsa_pp_test.cu ncx/ncx_c2_dsa_pp.cu ncx/ncx_kernels.cu ncx/ncx_pack.cpp)
+target_include_directories(ncx_c2_dsa_pp_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ncx ${_engine_root}/include)
+target_link_libraries(ncx_c2_dsa_pp_test PRIVATE nemochonk_core ncx_zstd)
+target_compile_options(ncx_c2_dsa_pp_test PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 --expt-relaxed-constexpr>)
+if(_nc_target_cuda_archs)
+  set_target_properties(ncx_c2_dsa_pp_test PROPERTIES CUDA_ARCHITECTURES "${_nc_target_cuda_archs}")
+endif()
 # `--version` prints the shared engine version (engine/CMakeLists.txt), as build.py and verify_pkg.py check
 target_compile_definitions(ncx PRIVATE NCX_VERSION="${NEMOCHONK_VERSION}")
 # NCX_FLEET_RPATH: the fleet tarball layout (CUDA libs in lib/ next to the binary, DT_RPATH $ORIGIN:$ORIGIN/lib).  Off for release packages:

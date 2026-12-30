@@ -18,7 +18,7 @@ bool dpp_on();  // NCX_C2_DPP=0 turns the kernels of this file off; they also ne
 // every position.  Same positions, in the same order, as launch_dsa_indexer_scores_fast + launch_topk_det_fast: same bits of the scores for
 // passes of 32 rows or more, ties to the lowest position, rows of 2,048 positions or fewer filled up with -1.
 // a, b: work memory, free from here to the return of the card (run_dsa: d_dense_inter and d_idx_qin once the queries are made).
-// Returns false, and launches nothing, when it cannot do the pass (context above 262,144, work memory too small): use the former kernels then.
+// Returns false, and launches nothing, when it cannot do the pass (context above 524,288, work memory too small): use the former kernels then.
 bool launch_dsa_select(const __nv_bfloat16* q_idx, const __nv_bfloat16* w_idx, const __nv_bfloat16* idx_k_cache, int pos_start, int T,
                        void* a, size_t a_bytes, void* b, size_t b_bytes, int32_t* topk_out, cudaStream_t st);
 

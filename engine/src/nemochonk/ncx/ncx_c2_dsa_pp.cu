@@ -8,7 +8,8 @@
 //   3. k_dsa_scores<false> : the scores of every position; only the position and the score of those that pass are written
 //   4. k_dsa_select        : the exact choice among them, bitmap of the positions, ascending list
 //   5. k_dsa_redo          : the rows whose threshold let too few or too many positions pass, from scratch (almost none, in practice)
-// Steps 4 and 5 exist for bitmaps of 2,048 words (65,536 positions) and of 4,096 (131,072 positions at a time: two turns up to 262,144).
+// Steps 4 and 5 exist for bitmaps of 2,048 words (65,536 positions) and of 4,096 (131,072 positions at a time: four turns up to 524,288).
+// Beyond 262,144 positions the sample stays at one position in 128: up to 4,096 samples, kept in the first work memory after the candidates.
 // The result does not depend on the sample: a row with 2,048 candidates or more, and room for all of them, holds its 2,048 best.
 #include "ncx_c2_dsa_pp.hpp"
 
@@ -267,6 +268,8 @@ __device__ __forceinline__ int bin_shift(uint32_t range) { return max(0, 21 - __
 // Of m samples among len positions, m x 2,048 / len should belong to the 2,048 best, give or take a standard deviation.  The threshold is the
 // sample `margin` deviations further down, so that a row falls short of candidates once in millions of rows (once in thousands beyond 131,072
 // positions, where the sample is one position in 128).
+// PAIRS: pairs of samples per thread, 512 samples each
+template <int PAIRS>
 __global__ void __launch_bounds__(256, 4) k_dsa_threshold(const uint16_t* __restrict__ sample, float* __restrict__ theta, uint32_t* __restrict__ count, int pos_start, int n, int step, float margin) {
     const int t = blockIdx.x, tid = threadIdx.x, len = pos_start + t + 1;
     __shared__ uint32_t s_hist[2048];
@@ -275,16 +278,16 @@ __global__ void __launch_bounds__(256, 4) k_dsa_threshold(const uint16_t* __rest
     if (tid == 0) { count[t] = 0; if (n == 0) theta[t] = LOWEST; }
     if (n == 0) return;
     const int lane = tid & 31, warp = tid >> 5;
-    uint32_t key[8], cnt = 0, hi = 0, lo = 0xFFFFFFFFu;  // 2,048 samples at most
+    uint32_t key[2 * PAIRS], cnt = 0, hi = 0, lo = 0xFFFFFFFFu;
     #pragma unroll
-    for (int j = 0; j < 4; ++j) {
+    for (int j = 0; j < PAIRS; ++j) {
         const int i = j * 256 + tid;
         const uint32_t v = 2 * i < n ? reinterpret_cast<const uint32_t*>(sample + (size_t)t * n)[i] : 0u;
         key[2 * j] = v & 0xFFFFu;
         key[2 * j + 1] = v >> 16;
     }
     #pragma unroll
-    for (int j = 0; j < 8; ++j) if (key[j]) { ++cnt; hi = max(hi, key[j]); lo = min(lo, key[j]); }
+    for (int j = 0; j < 2 * PAIRS; ++j) if (key[j]) { ++cnt; hi = max(hi, key[j]); lo = min(lo, key[j]); }
     #pragma unroll
     for (int d = 16; d > 0; d >>= 1) {
         cnt += __shfl_xor_sync(0xFFFFFFFFu, cnt, d);
@@ -310,7 +313,7 @@ __global__ void __launch_bounds__(256, 4) k_dsa_threshold(const uint16_t* __rest
         __syncthreads();
         const int sh = bin_shift(hi - lo);
         #pragma unroll
-        for (int j = 0; j < 8; ++j) if (key[j] >= lo && key[j] <= hi && key[j]) atomicAdd(&s_hist[(key[j] - lo) >> sh], 1u);
+        for (int j = 0; j < 2 * PAIRS; ++j) if (key[j] >= lo && key[j] <= hi && key[j]) atomicAdd(&s_hist[(key[j] - lo) >> sh], 1u);
         __syncthreads();
         const Bin b = find_bin(s_hist, s_f, tid, need);
         lo += b.bin << sh;
@@ -885,18 +888,21 @@ static int cut(int groups, int tiles, int slots) {
 bool launch_dsa_select(const bf16* q_idx, const bf16* w_idx, const bf16* idx_k_cache, int pos_start, int T, void* a, size_t a_bytes, void* b, size_t b_bytes, int32_t* topk_out,
                        cudaStream_t st) {
     const int N = pos_start + T;
-    if (T <= 0 || N > 262144 || !a || !b) return false;
+    if (T <= 0 || N > 524288 || !a || !b) return false;
     const bool wide = N > 65536;
     constexpr int TILE = DSA_NK * 8;
     static const int sms = [] { int dev = 0, n = 0; cudaGetDevice(&dev); cudaDeviceGetAttribute(&n, cudaDevAttrMultiProcessorCount, dev); return n; }();
     // b: the counts, the thresholds and the sample; a: the candidates of `rows` rows, few enough for them to stay in the L2
     int step = 16;
-    while ((N + step - 1) / step > 2048) step *= 2;
+    while (step < 128 && (N + step - 1) / step > 2048) step *= 2;  // one in 256 would send too many rows to k_dsa_redo
     const int n = N > 4096 ? ((N + step - 1) / step + 63) & ~63 : 0;
     const int cap = step > 16 ? 8192 : 4096;
     const size_t head = ((size_t)T * 8 + 255) & ~(size_t)255;
-    if (b_bytes < head + (size_t)T * n * 2) return false;
-    int rows = (int)std::min<size_t>(a_bytes / ((size_t)cap * 8), (4 << 20) / cap) & ~63;
+    const size_t sample = (size_t)T * n * 2;
+    const bool far = n > 2048;  // the sample does not fit in b: at the end of a
+    if (b_bytes < head + (far ? 0 : sample) || (far && a_bytes < sample + 256)) return false;
+    const size_t a_free = far ? (a_bytes - sample) & ~(size_t)255 : a_bytes;
+    int rows = (int)std::min<size_t>(a_free / ((size_t)cap * 8), (4 << 20) / cap) & ~63;
     if (rows < 64) return false;
     rows = std::min(rows, (T + 63) & ~63);
 
@@ -905,7 +911,7 @@ bool launch_dsa_select(const bf16* q_idx, const bf16* w_idx, const bf16* idx_k_c
     s.count = static_cast<uint32_t*>(b);
     float* theta = reinterpret_cast<float*>(s.count + T);
     s.theta = theta;
-    s.sample = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(b) + head);
+    s.sample = reinterpret_cast<uint16_t*>(far ? static_cast<uint8_t*>(a) + a_free : static_cast<uint8_t*>(b) + head);
     s.entry = static_cast<uint2*>(a);
     s.pos_start = pos_start;
     s.n = n; s.step = step; s.cap = cap;
@@ -915,14 +921,18 @@ bool launch_dsa_select(const bf16* q_idx, const bf16* w_idx, const bf16* idx_k_c
         s.row0 = 0; s.rows = T; s.seg = cut(groups, tiles, 2 * sms);
         run("sample", k_dsa_scores<true>, dim3(groups, (tiles + s.seg - 1) / s.seg), 128, st, s);
     }
-    run("threshold", k_dsa_threshold, dim3(T), 256, st, s.sample, theta, s.count, pos_start, n, step, g_dsa_margin);
+    run("threshold", far ? k_dsa_threshold<8> : k_dsa_threshold<4>, dim3(T), 256, st, s.sample, theta, s.count, pos_start, n, step, g_dsa_margin);
     for (int row = 0; row < T; row += rows) {
         s.row0 = row; s.rows = std::min(rows, T - row);
         const int groups = (s.rows + 63) / 64, tiles = (pos_start + row + s.rows + TILE - 1) / TILE;
         s.seg = cut(groups, tiles, 2 * sms);
         run("scores", k_dsa_scores<false>, dim3(groups, (tiles + s.seg - 1) / s.seg), 128, st, s);
         run("select", wide ? k_dsa_select<8192, 4096> : cap > 4096 ? k_dsa_select<8192, 2048> : k_dsa_select<4096, 2048>, dim3(s.rows), 256, st, s.entry, s.count, theta, topk_out, pos_start, row);
-        if (N > TOPK) run("redo", wide ? k_dsa_redo<4096> : k_dsa_redo<2048>, dim3(std::min(s.rows, 2 * sms)), 256, st, s, topk_out);
+        const int turn = far ? 2 * sms : s.rows;  // so far, a row takes up to 40 ms: one per block, for the launch to stay well under two seconds
+        for (int r0 = s.row0, end = s.row0 + s.rows; N > TOPK && r0 < end; r0 += turn) {
+            s.row0 = r0; s.rows = std::min(turn, end - r0);
+            run("redo", wide ? k_dsa_redo<4096> : k_dsa_redo<2048>, dim3(std::min(s.rows, 2 * sms)), 256, st, s, topk_out);
+        }
     }
     return true;
 }
@@ -937,7 +947,8 @@ void dsa_preload() {
     cudaFuncAttributes f;
     (void)cudaFuncGetAttributes(&f, k_dsa_scores<true>);
     (void)cudaFuncGetAttributes(&f, k_dsa_scores<false>);
-    (void)cudaFuncGetAttributes(&f, k_dsa_threshold);
+    (void)cudaFuncGetAttributes(&f, k_dsa_threshold<4>);
+    (void)cudaFuncGetAttributes(&f, k_dsa_threshold<8>);
     (void)cudaFuncGetAttributes(&f, k_dsa_select<4096, 2048>);
     (void)cudaFuncGetAttributes(&f, k_dsa_select<8192, 2048>);
     (void)cudaFuncGetAttributes(&f, k_dsa_select<8192, 4096>);

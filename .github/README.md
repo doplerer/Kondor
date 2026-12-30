@@ -4,24 +4,6 @@
 
 > **Thank you, [Niko1221](https://github.com/Niko1221).** Strata made this possible, and Kondor stands on it. If Kondor is useful to you, [support Strata](https://github.com/sponsors/Niko1221).
 
-## Install
-
-1. **[Download Kondor](https://github.com/doplerer/kondor/releases/latest)** and unzip it.
-2. **Double click on `Kondor.bat`.**
-
-That is all. The first time, it downloads the model, 40 GB, or uses the one you already have. Then the chat page opens. Close the window to stop it.
-
-| | |
-|---|---|
-| **You need** | Windows, an RTX 30 card with 24 GB and NVIDIA driver 580 or newer, 32 GB of RAM and an NVMe SSD |
-| **OpenCode** | Kondor offers to add itself the first time |
-| **Other apps** | `http://127.0.0.1:8090/v1`, model `mistral-5-nano`, no key. OpenAI and Anthropic formats |
-| **Your own model file** | `.\Kondor.bat --model FILE.gguf`, a variant of the [same model](#models). It is remembered |
-| **Update** | unzip the new version and use it. The model, the settings and the conversations are kept |
-| **Remove** | delete its folder and `%LOCALAPPDATA%\Kondor` |
-
-<sub>Python and Strata's server are inside the zip, and nothing is installed in Windows. The program is not signed, so Windows may ask before it runs it. It has only been tried on one PC: [tell how it goes on yours](https://github.com/doplerer/kondor/issues).</sub>
-
 ## Models
 
 The models tuned so far. More will come as better ones appear for this kind of PC.
@@ -98,3 +80,21 @@ Strata is for everyone: many models, many cards, every system. Kondor picks a fe
 Also with work by Alon-W, arianwen27, brandostrong, franktheglock, ibbobud, SvenMeyer and TsarSecurity. **[Every improvement, its author and its commits](kondor/CREDITS.md)**.
 
 MIT licence, like Strata and antchonk. AI-assisted code. The model files are not included. Not affiliated with Strata, Mistral, ISTA-DASLab or NVIDIA.
+
+## Install
+
+1. **[Download Kondor](https://github.com/doplerer/kondor/releases/latest)** and unzip it.
+2. **Double click on `Kondor.bat`.**
+
+That is all. The first time, it downloads the model, 40 GB, or uses the one you already have. Then the chat page opens. Close the window to stop it.
+
+| | |
+|---|---|
+| **You need** | Windows, an RTX 30 card with 24 GB and NVIDIA driver 580 or newer, 32 GB of RAM and an NVMe SSD |
+| **OpenCode** | Kondor offers to add itself the first time |
+| **Other apps** | `http://127.0.0.1:8090/v1`, model `mistral-5-nano`, no key. OpenAI and Anthropic formats |
+| **Your own model file** | `.\Kondor.bat --model FILE.gguf`, a variant of the [same model](#models). It is remembered |
+| **Update** | unzip the new version and use it. The model, the settings and the conversations are kept |
+| **Remove** | delete its folder and `%LOCALAPPDATA%\Kondor` |
+
+<sub>Python and Strata's server are inside the zip, and nothing is installed in Windows. The program is not signed, so Windows may ask before it runs it. It has only been tried on one PC: [tell how it goes on yours](https://github.com/doplerer/kondor/issues).</sub>

@@ -5045,10 +5045,12 @@ bool Engine::vision_borrow_vram(size_t want_bytes, void** out_ptr, size_t* out_b
     if (fb >= want_bytes + (192ull << 20)) return false;
     if (tier.full || !tier.d_pool || tier.nhot_active <= 0) return false;
     if (pp_on) pp_end();
+    c2_settle();
     CK(cudaStreamSynchronize(st));
     if (st2) CK(cudaStreamSynchronize(st2));
     if (st3) CK(cudaStreamSynchronize(st3));
     if (stc) CK(cudaStreamSynchronize(stc));
+    xch_drain();  // saves of these slots to the RAM store may still be running
     std::fill(promo_pending.begin(), promo_pending.end(), 0);
     vis_ev.clear();
     const int old_nhot = tier.nhot_active;

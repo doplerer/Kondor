@@ -1,5 +1,7 @@
 # Build Kondor
 
+Only to change the code or to try another card. To use it, [download it](../README.md#install-and-use).
+
 Windows, an RTX 30 card, Visual Studio 2022 Build Tools, CMake, Ninja and CUDA 13. From the root of the repository, in an x64 developer prompt:
 
 ```bat
@@ -17,7 +19,7 @@ Install [Strata](https://github.com/Niko1221/Strata) and start Mistral 5 Nano wi
 python .github\kondor\kondor.py --engine build\ncx.exe --model-path D:\models\NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf
 ```
 
-Keep the DMTP5 and Vision files in the folder of the model, and the CUDA 13 libraries in `PATH`. Other options go to `strata launch`, such as `--port 8090`. Strata may say that it does not know a few options: they belong to this engine and they work. `strata launch --stop` closes it. Strata's own engine stays as it was, and starting Strata as usual uses it.
+Keep the DMTP5 and Vision files in the folder of the model. Other options go to `strata launch`, such as `--port 8090`. Strata may say that it does not know a few options: they belong to this engine and they work. `strata launch --stop` closes it. Strata's own engine stays as it was, and starting Strata as usual uses it.
 
 ## Settings
 

@@ -1,6 +1,7 @@
 """Runs a model with Kondor through the Strata already installed on this PC. Strata's own files are not changed.
 
-    python kondor.py --engine build\\ncx.exe --model-path D:\\models\\FILE.gguf
+    .\\kondor.bat --model-path D:\\models\\FILE.gguf                            the download
+    python kondor.py --engine build\\ncx.exe --model-path D:\\models\\FILE.gguf   your own build
 
 The drafter (DMTP5) and the picture reader (Vision) are taken from the folder of the model. Any other option goes to `strata launch`,
 for example --port 8090 or --data-dir D:\\strata. To stop it: strata launch --stop
@@ -10,6 +11,7 @@ from pathlib import Path
 
 LOCAL = Path(os.environ["LOCALAPPDATA"])
 ENGINES = Path("shapes/nemochonk/engine")
+READY = Path(__file__).resolve().parent / "kondor.exe"  # the one in the download
 HOME = LOCAL / "Kondor/components"
 # The settings of the benchmarks: a 24 GB card and 32 GB of RAM. A variable that is already set wins.
 SETTINGS = {
@@ -35,14 +37,15 @@ def strata():
 
 def package(exe):
     """Puts the engine in a package of its own, a copy of Strata's with another executable."""
-    done = subprocess.run([str(exe), "--version"], capture_output=True, text=True)
-    found = re.search(r"Kondor ([\d.]+)", done.stdout)
-    if not found:
-        sys.exit(f"{exe} is not Kondor, or it cannot start (are the CUDA 13 libraries in PATH?)")
-    version = found[1]
     official = sorted((LOCAL / "Strata/components" / ENGINES).glob("*-windows-x86_64-cuda-cuda13"), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name.split("-")[0])])
     if not official:
         sys.exit("Start Mistral 5 Nano once with Strata, so that it downloads its engine. Kondor uses the libraries that come with it.")
+    libraries = {**os.environ, "PATH": f"{official[-1]};{os.environ['PATH']}"}
+    done = subprocess.run([str(exe), "--version"], capture_output=True, text=True, env=libraries)
+    found = re.search(r"Kondor ([\d.]+)", done.stdout)
+    if not found:
+        sys.exit(f"{exe} is not Kondor, or it cannot start")
+    version = found[1]
     new = HOME / ENGINES / f"{version}-windows-x86_64-cuda-cuda13"
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
     if (new / "strata-nemochonk.exe").is_file() and hashlib.sha256((new / "strata-nemochonk.exe").read_bytes()).hexdigest() == digest:
@@ -63,7 +66,7 @@ def package(exe):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--engine", type=Path, required=True, help="the ncx.exe you built")
+    a.add_argument("--engine", type=Path, default=READY, help="the ncx.exe you built (default: the kondor.exe beside this file)")
     a.add_argument("--model-path", type=Path, required=True, help="the GGUF file")
     a.add_argument("--context", default="458752")
     a.add_argument("--conversations", type=Path, default=LOCAL / "Kondor/conversations", help="folder for the saved conversations, up to 50 GB per model")

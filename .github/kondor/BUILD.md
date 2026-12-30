@@ -7,7 +7,7 @@ cmake -G Ninja -S engine\src\nemochonk -B build -DCMAKE_BUILD_TYPE=Release -DCMA
 cmake --build build --target ncx
 ```
 
-The result, `build\ncx.exe`, is the engine that Strata calls `strata-nemochonk.exe`. It has only been built for `86`, the RTX 30 series.
+The result, `build\ncx.exe`, is the engine that Strata calls `strata-nemochonk.exe`. It has only been built for `86`, the RTX 30 series. `ncx.exe --version` says which Kondor it is.
 
 ## Settings
 
@@ -26,4 +26,4 @@ These parts are off unless you set them as environment variables. The values are
 | `NCX_CPU_MAX_PAGEABLE` | 4 | The same, for those read from the SSD |
 | `NCX_MTP_HOT_EXPERTS` | 512 | Keeps the whole drafter on the card |
 
-Engine options: `--ctx 458752 --kv q8_0 --kv-resident 0 --ram-gib 13 --vram-reserve-mib 1792`. For pictures, `--vision FILE --vision-mode gpu`. For conversations on the SSD, add `--conversation-spill-dir FOLDER --conversation-spill-mib 51200 --conversation-spill-persist`, with one folder per model.
+Engine options: `--ctx 458752 --kv q8_0 --kv-resident 0 --ram-gib 13 --vram-reserve-mib 1792`. For pictures, `--vision FILE --vision-mode gpu`. If Strata launches the engine, ask it for `--vision cpu --set vision-mode=gpu`: with `--vision gpu` it also holds 1.9 GB of video memory back, which Kondor does not need. For conversations on the SSD, add `--conversation-spill-dir FOLDER --conversation-spill-mib 51200 --conversation-spill-persist`, with one folder per model.

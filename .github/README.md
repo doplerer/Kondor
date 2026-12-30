@@ -1,6 +1,6 @@
 <img src="kondor/banner.svg" alt="Kondor" width="100%">
 
-**Kondor runs a 95B model on one 24 GB graphics card.** It is an unofficial fork of [Strata](https://github.com/Niko1221/Strata), tuned to the limit for one model, Mistral 5 Nano, and one kind of PC: a 24 GB card and 32 GB of RAM.
+**Kondor runs huge models on normal PCs.** It is an unofficial fork of [Strata](https://github.com/Niko1221/Strata), tuned to the limit for one kind of PC: a 24 GB graphics card and 32 GB of RAM. It follows the best models of the moment for that PC. Today that is Mistral 5 Nano, with 95B parameters.
 
 > **Thank you, [Niko1221](https://github.com/Niko1221).** Strata made this possible, and Kondor stands on it. If Kondor is useful to you, [support Strata](https://github.com/sponsors/Niko1221).
 
@@ -8,24 +8,29 @@
 
 The Andean condor is one of the heaviest birds that fly, and it flaps its wings for about 1 % of the flight. That is the idea: **a huge model, on a normal PC, wasting nothing.**
 
-Strata is for everyone: many models, many cards, every system. Kondor does one thing and takes it to the extreme. It does not replace Strata. It lets you use these improvements today, while they make their way into Strata: what works here is offered there, and [some](https://github.com/Niko1221/Strata/pull/12228) [of it](https://github.com/Niko1221/Strata/pull/12249) already ships with it.
+Strata is for everyone: many models, many cards, every system. Kondor picks a few models at a time and takes them to the extreme. It does not replace Strata. It lets you use these improvements today, while they make their way into Strata: what works here is offered there, and [some](https://github.com/Niko1221/Strata/pull/12228) [of it](https://github.com/Niko1221/Strata/pull/12249) already ships with it.
 
-**For any other model or card, use [Strata](https://github.com/Niko1221/Strata).**
+**For a model that is not in the benchmarks below, or for another card, use [Strata](https://github.com/Niko1221/Strata).**
 
 ## Benchmarks
 
-| | Strata 0.2.47 | Kondor | |
-|---|---:|---:|---:|
-| **Read** 128,000 tokens | 2,314 tok/s | **4,875 tok/s** | 2.1× |
-| **Write** | 99 tok/s | **177 tok/s** | 1.8× |
-| **Write** after 128,000 tokens | 73 tok/s | **137 tok/s** | 1.9× |
-| **Rewrite** a file with small changes | 165 tok/s | **694 tok/s** | 4.2× |
-| **Energy** to read 1,000 tokens | 141 J | **68 J** | half |
-| **Energy** to write 1,000 tokens | 3,076 J | **1,850 J** | 40 % less |
-| **RAM** held while working | 15.9 GB | **14.9 GB** | |
-| Facts found in 128,000 tokens | **19 of 21** | 17 to 18 of 21 | |
+**Kondor 1.0.0 against Strata 0.2.47, 30 December 2026.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day. [All versions and models](kondor/BENCHMARKS.md).
 
-<sub>RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11, 30 December 2026. Same file ([GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), with the weights of a community variant), same prompts, same drafter; average of two runs each, alternated. Energy is that of the card alone. These answers are greedy; at temperature 1, writing gave 101 and 174 tok/s. Strata ran with 11.5 GB of RAM for experts and without its picture reader; with the 13 GB that Kondor uses, less than 1 GB stayed free. The facts are a small sample. This is one PC: yours will differ.</sub>
+### Mistral 5 Nano 95B
+
+| | Strata 0.2.47 | Kondor 1.0.0 | |
+|---|---:|---:|---:|
+| **Read** 128,000 tokens | 2,291 tok/s | **4,955 tok/s** | 2.2× |
+| **Write** | 98 tok/s | **182 tok/s** | 1.9× |
+| **Write**, temperature 1 | 99 tok/s | **162 tok/s** | 1.6× |
+| **Write** after 128,000 tokens | 76 tok/s | **130 tok/s** | 1.7× |
+| **Rewrite** a file with small changes | 162 tok/s | **713 tok/s** | 4.4× |
+| **Energy** to read 1,000 tokens | 142 J | **67 J** | 53 % less |
+| **Energy** to write 1,000 tokens | 3,063 J | **1,797 J** | 41 % less |
+| **RAM** held while working | 12.8 to 16.9 GB | 14.8 GB | |
+| Facts found in 128,000 tokens | **48 to 49 of 61** | 46 to 47 of 61 | |
+
+<sub>[GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), 37 GB. RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two runs each, alternated. Strata ran with less RAM for experts (11.5 GB, not 13) and without its picture reader, to fit in this PC. Facts are the one row where Strata stays slightly ahead; 12 of the 61 were missed in all four runs, so most of the misses come from the model. This is one PC: yours will differ. [How it is measured](kondor/BENCHMARKS.md#how-they-are-measured).</sub>
 
 ## Problems it solves
 
@@ -40,7 +45,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does one t
 | The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** |
 | Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** |
 
-<sub>Each one measured on the same PC when it was added, against the version just before it, so they do not add up.</sub>
+<sub>With Mistral 5 Nano. Each one measured on the same PC when it was added, against the version just before it, so they do not add up.</sub>
 
 ## What it adds to Strata, and who made it
 

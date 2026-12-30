@@ -341,6 +341,7 @@ struct Gdp {
     float* ssm = nullptr;
     // speculative verify: compact raw verify inputs [HIST_SLOTS, GDP_FUSED] BF16 (~6 MiB total across all GDP layers, replaces ~142-217 MiB ssm_hist)
     bf16* ver_fused = nullptr;
+    bf16* cw_in = nullptr;  // --copy-window: the inputs of the last long window, pinned RAM [rows, GDP_FUSED]
     bf16 *q_hist = nullptr, *k_hist = nullptr, *v_hist = nullptr;
     float* ssm_hist = nullptr;
 };
@@ -2154,6 +2155,14 @@ struct Engine {
     void c2_forward(const int* ids, int M);
     int c2_rows() const;
     bool record_hist = false;
+    struct CopyWin {  // --copy-window (ncx_copy_window.inc)
+        uint8_t* snap = nullptr;        // recurrent state at the start of the window
+        bf16* stage = nullptr;          // one layer's mixer inputs on their way to or from pinned RAM
+        void *d_top = nullptr, *h_top = nullptr;
+        cudaStream_t st = nullptr;
+        cudaEvent_t staged = nullptr, sent = nullptr;
+        bool keep = false;              // the running forward is a long window
+    } cw;
     std::function<void(int, int)> tap_cb;  // debug (ncx ident): called after each layer of an eager forward with (layer index, rows)
     bool overlap_in_graphs = false;  // the mixer on a 2nd stream inside the captured graphs of FULL mode: follows acfg.shortcut_overlap (sp-trunk: md5-identical to the 1-stream graphs); NCX_OVERLAP_GRAPH=0/1 overrides
     bool cpu_experts_on = true;  // false = pool misses are fetched and computed on the GPU only
@@ -6600,6 +6609,15 @@ void Engine::run_gdp(Layer& l, int T, bool skip_wo) {
     }
     run_in(d_gdp_fused);
     pmark("g_in");
+    if (cw.keep) {  // the kernels below overwrite their input: a copy goes to pinned RAM beside them
+        const size_t nb = (size_t)T * GDP_FUSED * 2;
+        CK(cudaStreamWaitEvent(st, cw.sent, 0));  // the layer before has left the staging buffer
+        CK(cudaMemcpyAsync(cw.stage, d_gdp_fused, nb, cudaMemcpyDeviceToDevice, st));
+        CK(cudaEventRecord(cw.staged, st));
+        CK(cudaStreamWaitEvent(cw.st, cw.staged, 0));
+        CK(cudaMemcpyAsync(g.cw_in, cw.stage, nb, cudaMemcpyDeviceToHost, cw.st));
+        CK(cudaEventRecord(cw.sent, cw.st));
+    }
     const bool rec = record_hist && T <= HIST_SLOTS && g.ssm_hist != nullptr;
     // sp-mega: conv + recurrence + o-norm of a decode token/window in one launch (bit-identical; NCX_GDP_FUSE=0 = unfused launches)
     static const bool gdp_fuse = !std::getenv("NCX_GDP_FUSE") || std::atoi(std::getenv("NCX_GDP_FUSE")) != 0;
@@ -7789,6 +7807,9 @@ int main(int argc, char** argv) {
         else if (a == "--vram-reserve") g_vram_reserve_mib = std::atof(nx().c_str()) * 1024.0;
         else if (a == "--predict") predict_arg = nx();
         else if (a == "--spec") spec_arg = std::atoi(nx().c_str());
+#if !defined(STRATA_USE_HIP)
+        else if (a == "--copy-window") g_copy_window = std::atoi(nx().c_str());
+#endif
         else if (a == "--no-mtp") no_mtp_arg = true;
         else if (a == "--no-look") no_look_arg = true;
         else if (a == "--no-pred") no_pred_arg = true;
@@ -7974,6 +7995,9 @@ int main(int argc, char** argv) {
         }
         g_serve_spec = spec_arg >= 0 ? spec_arg : (e.peer_pool ? (local_covered_hit >= 0.40 ? 1 : 0) : ((covered_hit >= 0.40 || (!e.cpool && e.acfg.spec_mtp)) ? 1 : 0));
         if (g_serve_spec) gdp_hist_setup(e);
+#if !defined(STRATA_USE_HIP)
+        if (g_serve_spec) cw_setup(e);
+#endif
         cache_options.resolve_spill_dir(e.pack.path);
         if (conv_cache_slots_arg < 0) conv_cache_slots_arg = cache_options.use_spill() ? 4 : 12;
         if (conv_cache_min_tokens_arg < 0) conv_cache_min_tokens_arg = cache_options.use_spill() ? 0 : 1024;

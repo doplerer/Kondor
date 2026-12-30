@@ -1,6 +1,6 @@
 # Build Kondor
 
-Only to change the code or to try another card. To use it, [download it](../README.md#install-and-use).
+Only to change the code or to try another card. To use it, [download it](../README.md#install).
 
 Windows, an RTX 30 card, Visual Studio 2022 Build Tools, CMake, Ninja and CUDA 13. From the root of the repository, in an x64 developer prompt:
 
@@ -13,13 +13,13 @@ The result, `build\ncx.exe`, is the engine that Strata calls `strata-nemochonk.e
 
 ## Run
 
-Install [Strata](https://github.com/Niko1221/Strata) and start Mistral 5 Nano with it once: Kondor uses its program and the libraries of its engine. Then:
+Install Python 3.12 and the packages of `terminal\requirements.txt`. Then, from the root of the repository:
 
 ```bat
-python .github\kondor\kondor.py --engine build\ncx.exe --model-path D:\models\NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf
+python .github\kondor\kondor.py --engine build\ncx.exe
 ```
 
-Keep the DMTP5 and Vision files in the folder of the model. Other options go to `strata launch`, such as `--port 8090`. Strata may say that it does not know a few options: they belong to this engine and they work. `strata launch --stop` closes it. Strata's own engine stays as it was, and starting Strata as usual uses it.
+It is the same program as in the download. Its settings are in `%LOCALAPPDATA%\Kondor\settings.json`: port, length of the context, folder and size of the saved conversations. The logs are beside it, in `logs`.
 
 ## Settings
 

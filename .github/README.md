@@ -4,6 +4,24 @@
 
 > **Thank you, [Niko1221](https://github.com/Niko1221).** Strata made this possible, and Kondor stands on it. If Kondor is useful to you, [support Strata](https://github.com/sponsors/Niko1221).
 
+## Install
+
+1. **[Download Kondor](https://github.com/doplerer/kondor/releases/latest)** and unzip it.
+2. **Double click on `Kondor.bat`.**
+
+That is all. The first time, it downloads the model, 40 GB, or uses the one you already have. Then the chat page opens. Close the window to stop it.
+
+| | |
+|---|---|
+| **You need** | Windows, an RTX 30 card with 24 GB and NVIDIA driver 580 or newer, 32 GB of RAM and an NVMe SSD |
+| **OpenCode** | Kondor offers to add itself the first time |
+| **Other apps** | `http://127.0.0.1:8090/v1`, model `mistral-5-nano`, no key. OpenAI and Anthropic formats |
+| **Your own model file** | `.\Kondor.bat --model FILE.gguf`, a variant of the [same model](#models). It is remembered |
+| **Update** | unzip the new version and use it. The model, the settings and the conversations are kept |
+| **Remove** | delete its folder and `%LOCALAPPDATA%\Kondor` |
+
+<sub>Python and Strata's server are inside the zip, and nothing is installed in Windows. The program is not signed, so Windows may ask before it runs it. It has only been tried on one PC: [tell how it goes on yours](https://github.com/doplerer/kondor/issues).</sub>
+
 ## Models
 
 The models tuned so far. More will come as better ones appear for this kind of PC.
@@ -20,13 +38,7 @@ The models tuned so far. More will come as better ones appear for this kind of P
 | **In RAM** | 13 GiB of experts. The last 8 % of them stay on the SSD |
 | **Context** | 458,752 tokens in `q8_0`, up to 2.7 GiB of video memory |
 
-With [Kondor installed](#install-and-use), and the three files in one folder:
-
-```bat
-.\kondor.bat --model-path D:\models\NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf
-```
-
-It uses the settings of the benchmarks below. [What each setting does](kondor/BUILD.md#settings).
+Kondor downloads the three files by itself and uses the settings of the benchmarks below. [What each setting does](kondor/BUILD.md#settings).
 
 </details>
 
@@ -84,27 +96,5 @@ Strata is for everyone: many models, many cards, every system. Kondor picks a fe
 | Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) |
 
 Also with work by Alon-W, arianwen27, brandostrong, franktheglock, ibbobud, SvenMeyer and TsarSecurity. **[Every improvement, its author and its commits](kondor/CREDITS.md)**.
-
-## Install and use
-
-For Windows and an RTX 30 card with 24 GB. There is nothing to build.
-
-1. **Install [Strata](https://github.com/Niko1221/Strata)** and start Mistral 5 Nano with it once. Kondor uses its program and its NVIDIA libraries.
-2. **Download the [model and its two companions](#models)** into one folder.
-3. **Download [Kondor](https://github.com/doplerer/kondor/releases/latest)** and unzip it.
-4. **Start it** from a terminal in its folder, with the path of your model: `.\kondor.bat --model-path FILE.gguf`
-5. **Connect your apps** to the address it prints. It speaks the OpenAI and Anthropic formats.
-
-| | |
-|---|---|
-| **Close it** | `strata launch --stop` |
-| **Another port** | add `--port 8090` |
-| **Saved conversations** | up to 50 GB per model, in `%LOCALAPPDATA%\Kondor`. For another folder, add `--conversations FOLDER` |
-| **Update** | download the new version and use it instead |
-| **Remove** | delete its folder and `%LOCALAPPDATA%\Kondor` |
-
-It works beside Strata, whose own engine is not changed. Strata may say that it does not know a few options: they belong to Kondor, and they work. The program is not signed, so Windows may ask before it runs it.
-
-For another card, or to change the code: [how to build it](kondor/BUILD.md).
 
 MIT licence, like Strata and antchonk. AI-assisted code. The model files are not included. Not affiliated with Strata, Mistral, ISTA-DASLab or NVIDIA.

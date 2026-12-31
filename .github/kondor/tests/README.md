@@ -22,7 +22,7 @@ python .github\kondor\tests\run.py quick --engine strata=C:\engines\strata --eng
 ```
 
 - **`quick`**, after every change. With two engines, 9 minutes.
-- **`full`**, before a release: also a text of 120,000 tokens, and two passes, the second one in reverse order. With three engines, 24 minutes on an RTX 3090.
+- **`full`**, before a release: also a text of 120,000 tokens, two passes, the second one in reverse order, and the facts read in blocks of two more sizes. With three engines, about 32 minutes on an RTX 3090.
 - `--only fidelity,facts` runs some of them, and `--model FILE.gguf` says where the model is.
 - The name before the `=` is the one in the table. If it begins with "kondor", the engine gets the settings of `kondor.py`; if not, those of Strata for the same PC.
 
@@ -35,7 +35,7 @@ The limits were written before measuring.
 | | Good when |
 |---|---|
 | **Fidelity** | The first choice is the same for at least 94 % of the words, and the distance (KL) is at most 0.02. Then, "worse" if the text that really follows is predicted worse by 0.005 nats or more, and chance does not explain it |
-| **Facts** | "Better" or "worse" only if the 95 % interval of the difference, fact by fact, leaves out 0 |
+| **Facts** | "Better" or "worse" only if the 95 % interval of the difference, fact by fact, leaves out 0. In `full`, with the average of three sizes of block: a single size can say "worse" by chance |
 | **Works** | Everything passes |
 | **Speed** | "Same" below 5 % |
 

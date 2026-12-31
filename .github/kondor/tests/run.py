@@ -26,6 +26,7 @@ import kondor
 WORK = kondor.HOME / "tests"
 EXE = kondor.ENGINE
 READ, WRITE, LONG = ("text-2000", "text-6000", "text-20000", "answer"), ("text-2000", "answer"), ("text-120000",)
+BLOCKS = (1536, 1024)  # tokens: the facts are also read in blocks of these sizes
 KL_MAX, SAME_MIN = 0.02, 94.0  # limits of antchonk: two right engines give 0.002 to 0.010, and the same first choice for 96 to 99 %
 POSITION = np.dtype([("lse", "<f4"), ("ids", "<i4", 64), ("logits", "<f4", 64), ("other", "<f4", 64)])  # what the engine writes for each position
 TESTS = ("fidelity", "facts", "works", "speed")
@@ -42,6 +43,7 @@ class Setup:
         if not self.exe.is_file():
             raise SystemExit(f"{self.exe} does not exist")
         self.kondor = name.lower().startswith("kondor")
+        self.block = None  # the engine chooses
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("NCX_", "STRATA_"))}
         self.env = {**clean, **(kondor.SETTINGS if self.kondor else {"NCX_PAGEABLE_RAM_GIB": "2", "STRATA_IDLE_WARMUP": "0"})}
         self.version = subprocess.run([str(self.exe), "--version"], capture_output=True, text=True, env=self.env).stdout.strip().splitlines()[0]
@@ -51,7 +53,7 @@ class Setup:
         """The same for both, except the RAM for experts: Strata needs more besides it, and with 13 GB less than 1 GB of the 32 stayed free."""
         model, drafter, reader = map(str, self.files)
         return ["--model", model, "--dmtp5", drafter, "--ctx", str(context), "--kv", "q8_0", "--kv-resident", "0", "--vram-reserve-mib", "1792", "--ram-gib", "13" if self.kondor else "9.5",
-                *(["--vision", reader, "--vision-mode", "gpu"] if pictures else [])]
+                *(["--vision", reader, "--vision-mode", "gpu"] if pictures else []), *(["--tmax", str(self.block)] if self.block else [])]
 
 
 class Engine:
@@ -190,6 +192,18 @@ def facts(engine, texts):
     out, first, rest = engine.ask(t["ids"], 4000)
     said = dict(re.findall(r"(\d{4}): (\d{4}: \d+)", TEXT(out)))
     return {"right": [int(said.get(k) == v) for k, v in t["answers"].items()], "answered": sum(k in said for k in t["answers"]), "read_tok_s": len(t["ids"]) / first, "write_after_tok_s": (len(out) - 1) / rest}
+
+
+def facts_in_blocks(setup, texts, out, size):
+    """The same facts, read in smaller blocks. An engine that repeats itself exactly gives one sample however many times it is asked, and one slip in its long answer changes several facts.
+    Heretic, 31 December 2026: Strata found 175 and 175 and Kondor 168 and 169, but over three sizes of block 86.2 % and 86.1 %."""
+    free_card()
+    env, setup.env, setup.block = setup.env, {**setup.env, "NCX_PP_CHUNK": "0"}, size  # without the 0, the engine takes larger blocks by itself
+    try:
+        with Engine(setup, out / f"{setup.name}-blocks-{size}.log") as e:
+            return facts(e, texts)["right"]
+    finally:
+        setup.env, setup.block = env, None
 
 
 def rewrites(engine, texts):
@@ -360,7 +374,14 @@ def report(results, texts, out, wanted):
     runs = {n: results[n]["runs"] for n in names}
     if "facts" in wanted:
         right = {n: np.mean([r["right"] for r in runs[n]], 0) for n in names}
-        row(f"Facts found in 128,000 tokens, of {len(right[base])}", [" and ".join(str(sum(r["right"])) for r in runs[n]) for n in names], [word(*between(right[n] - right[base]), 0.0) for n in others])
+        blocks = all(results[n].get("blocks") for n in names)
+        verdicts = lambda x: [word(*between(x[n] - x[base]), 0.0) for n in others]
+        row(f"Facts found in 128,000 tokens, of {len(right[base])}", [" and ".join(str(sum(r["right"])) for r in runs[n]) for n in names], [] if blocks else verdicts(right))
+        if blocks:
+            for size in results[base]["blocks"]:
+                row(f"The same, read in blocks of {int(size):,} tokens", [str(sum(results[n]["blocks"][size])) for n in names])
+            right = {n: np.mean([right[n], *results[n]["blocks"].values()], 0) for n in names}
+            row("Facts found, average of the three", [f"{100 * right[n].mean():.1f} %" for n in names], verdicts(right))
     if "works" in wanted:
         for k, title in (("picture", "Reads a picture"), ("tool", "Calls a tool"), ("goes_on", "Goes on with its answer"), ("avx2", "Answers on a processor without AVX-512")):
             row(title, ["yes" if results[n]["works"][k] else "**NO**" for n in names])
@@ -425,6 +446,12 @@ def main():
             results[s.name]["runs"].append(r)
             (out / "raw.json").write_text(json.dumps(results), "utf8")
             say(f"{s.name}: " + ", ".join(f"{k} {sum(v) if k == 'right' else v if isinstance(v, (list, int)) else round(v, 1)}" for k, v in r.items()) + f"  ({time.time() - began:.0f} s)")
+    if "facts" in wanted and o.what == "full":
+        for size in BLOCKS:
+            for s in setups:
+                results[s.name].setdefault("blocks", {})[str(size)] = r = facts_in_blocks(s, texts, out, size)
+                (out / "raw.json").write_text(json.dumps(results), "utf8")
+                say(f"{s.name}: {sum(r)} facts in blocks of {size}  ({time.time() - began:.0f} s)")
     report(results, texts, out, wanted)
 
 

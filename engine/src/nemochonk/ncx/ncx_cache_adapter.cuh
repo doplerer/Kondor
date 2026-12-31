@@ -13,6 +13,7 @@ class NcxCacheAdapter {
     std::function<Sessions::View()> session_view;
     bool restored = false;
     size_t restored_bytes = 0;
+    bool restored_mtp = false;
     size_t shared_tokens = 0; // longest common start of the last request and any known conversation
     bool prefix_only = false;
     std::vector<NcxCkpt> resumed; // checkpoints up to the restored one, with their GDP blobs
@@ -45,13 +46,12 @@ public:
     template<class ImagesAtPos>
     NcxCacheAdapter(const strata::core::SessionCacheOptions& options, uint64_t model_key, int conv_cache_slots,
                     int conv_min_tokens, Engine& e, const std::vector<int>& live,
-                    const std::vector<NcxCkpt>& cks, const int& live_prompt_len,
+                    std::vector<NcxCkpt>& cks, const int& live_prompt_len,
                     ImagesAtPos& imgs_at_pos) {
         size_t row = 0;
         for (const auto& l : e.L) if (l.mixer == 2) row += ncx_dsa_kv_layer_bytes(e, 1);
         // Payload: DSA rows for every token, then one GDP blob per checkpoint.
-        size_t gdp_bytes = 0;
-        for (const auto& l : e.L) if (l.mixer == 1) gdp_bytes += ncx_ckpt_layer_bytes();
+        const size_t gdp_bytes = ncx_expected_ckpt_bytes(e);
         const size_t gdp = gdp_bytes;
         Sessions::Callbacks cb;
         cb.slots = conv_cache_slots;
@@ -120,7 +120,7 @@ public:
             auto& p = *v.state;
             p.ckpts.reserve(cks.size() + 1);
             const auto images = p.imgs; // ncx_park_save assigns p.imgs
-            ncx_park_save(e, p, live, images, cks, kv, v.mapped);
+            if (!ncx_park_save(e, p, live, images, cks, false, -1, 0, nullptr, kv, v.mapped)) return false;
             p.prompt_len = prefix_only ? 0 : live_prompt_len > 0 && live_prompt_len <= p.saved_len ? live_prompt_len : p.saved_len;
             return true;
         };
@@ -135,7 +135,7 @@ public:
                 blob += gdp;
             }
             for (const auto& c : resumed)
-                if (c.toks.size() == v.matched) restored = ncx_park_restore(e, *v.state, c, restored_bytes, kv, v.mapped);
+                if (c.toks.size() == v.matched) restored = ncx_park_restore(e, *v.state, c, restored_bytes, restored_mtp, 0, true, nullptr, kv, v.mapped);
         };
         strata::core::SessionFileIdentity identity;
         identity.model = std::hash<std::string>{}(e.pack.path) ^ e.pack.size;
@@ -221,11 +221,13 @@ public:
 
     std::vector<NcxCkpt> take_checkpoints() { return std::move(resumed); }
 
-    bool restore(Hit& hit, size_t& bytes) {
+    bool restore(Hit& hit, size_t& bytes, bool& mtp_restored) {
         restored = false;
         restored_bytes = 0;
+        restored_mtp = false;
         if (!sessions->commit(std::move(hit.selection), session_view(), true) || !restored) return false;
         bytes = restored_bytes;
+        mtp_restored = restored_mtp;
         return true;
     }
 };

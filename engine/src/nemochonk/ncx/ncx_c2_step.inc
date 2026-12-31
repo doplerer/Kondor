@@ -55,7 +55,7 @@ struct Engine::C2Step {
 bool Engine::c2_ready(int M) {
     static const bool wanted = std::getenv("NCX_BATCH") && std::atoi(std::getenv("NCX_BATCH")) != 0;
     if (!wanted || tier.full || tier.direct_pin || peer || !cpool || !cpu_experts_on || !early_on || !d_tab_all || !stc || tier.nhot_active <= 0) return false;
-    if (pp_on || img_active || prof || record_hist != (M > 1) || tap_cb || sub_cb || !taps_dir.empty() || f16tc) return false;
+    if (batch_decode || batch_slots > 1 || tp_on() || split_on() || pp_on || img_active || prof || record_hist != (M > 1) || tap_cb || sub_cb || !taps_dir.empty() || f16tc) return false;
     if (M < 1 || M > ncx::c2::ROWS || M > Tmax || M > logit_rows || idx_scores_elems < (size_t)M * (((size_t)max_ctx + 3) & ~(size_t)3)) return false;
     if ((kv_type != NcKvType::BF16 && kv_type != NcKvType::Q8_0) || (((size_t)M * emb_row_bytes + 15) & ~(size_t)15) > (size_t)ncx::c2::EMB_MAX || split_slots_cap < (size_t)M * 32 || !d_split_o || !d_split_ml || !d_idx_scores)
         return false;
@@ -425,7 +425,7 @@ void Engine::c2_forward(const int* ids, int M) {
                 ncx_prefetch_mmap(pack.map + x.w2_file_off, x.w2_raw_bytes);
                 slab = pack.map + x.off;
                 w2 = pack.map + x.w2_file_off;
-            } else slab = home == HOME_PINNED ? tier.h_pin + tier.pin_off[(size_t)g] : tier.h_pageable.data() + tier.pageable_off[(size_t)g];
+            } else slab = home == HOME_PINNED ? tier.pin_host_ptr(g) : tier.h_pageable.get() + tier.pageable_off[(size_t)g];
             ncx::NcxCpuExpertJob& j = c.jobs[nj];
             j.slab = slab;
             j.left = left;

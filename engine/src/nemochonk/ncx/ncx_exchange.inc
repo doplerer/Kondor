@@ -86,10 +86,10 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
     }
     if (bad) std::fprintf(stderr, "[ncx] exchange: %d of %d RAM blocks could not be page-locked; their copies are slower\n", bad, nb);
     std::fprintf(stderr, "[ncx] exchange: RAM store read in %.1f s, page-locked in %.1f s\n", t1 - t0, now_s() - t1);
-    tier.h_pin = x.base;
-    tier.pin_off.swap(offsets);
+    tier.pin_ptr.assign(total_experts, nullptr);
+    tier.pin_dev.assign(total_experts, nullptr);
+    for (size_t g = 0; g < total_experts; ++g) if (offsets[g] >= 0) tier.pin_ptr[g] = x.base + offsets[g];
     tier.pin_bytes = off;
-    tier.d_pin_dev = nullptr;
     return true;
 }
 
@@ -104,11 +104,12 @@ void Engine::xch_init(size_t total_experts) {
     x.place_of.assign(total_experts, -1);
     x.blk_places.resize(x.live.size());
     for (size_t g = 0; g < total_experts; ++g) {
-        if (t.pin_off[g] < 0) continue;
-        const int b = (int)(t.pin_off[g] / (int64_t)Xch::BLOCK);
+        if (!t.pin_ptr[g]) continue;
+        const int64_t off = t.pin_ptr[g] - x.base;
+        const int b = (int)(off / (int64_t)Xch::BLOCK);
         x.place_of[g] = (int)x.places.size();
         x.blk_places[(size_t)b].push_back((int)x.places.size());
-        x.places.push_back({(int)g, xch_cls(pack.experts[g].bytes), b, t.pin_off[g], 0, 0, 0, -1});
+        x.places.push_back({(int)g, xch_cls(pack.experts[g].bytes), b, off, 0, 0, 0, -1});
     }
     x.plan.assign(x.places.size(), -1);
     x.slot_cls.resize((size_t)t.nhot);
@@ -168,10 +169,10 @@ void Engine::xch_fetch(int g, int slot, cudaStream_t cs) {
 void Engine::xch_own(int p, int g) {  // the place changes hands (g = -1: nobody)
     Xch& x = xch;
     Xch::Place& q = x.places[(size_t)p];
-    if (q.owner >= 0) { x.place_of[(size_t)q.owner] = -1; tier.pin_off[(size_t)q.owner] = -1; }
+    if (q.owner >= 0) { x.place_of[(size_t)q.owner] = -1; tier.pin_ptr[(size_t)q.owner] = nullptr; }
     q.owner = g;
     q.tok = x.tok;
-    if (g >= 0) { x.place_of[(size_t)g] = p; tier.pin_off[(size_t)g] = q.off; }
+    if (g >= 0) { x.place_of[(size_t)g] = p; tier.pin_ptr[(size_t)g] = x.base + q.off; }
 }
 
 int Engine::xch_place(int g) {  // a place for expert g, or -1
@@ -601,7 +602,7 @@ void Engine::xch_check() {
                 const Xch::Place& q = x.places[p];
                 if (q.owner < 0) continue;
                 const ncx::Expert& e = pack.experts[(size_t)q.owner];
-                const bool idx_ok = x.live[(size_t)q.blk] && x.place_of[(size_t)q.owner] == (int)p && t.pin_off[(size_t)q.owner] == q.off;
+                const bool idx_ok = x.live[(size_t)q.blk] && x.place_of[(size_t)q.owner] == (int)p && t.pin_ptr[(size_t)q.owner] == x.base + q.off;
                 if (!idx_ok || !pack.pread_expert(e, f.data()) || std::memcmp(f.data(), x.base + q.off, e.bytes) != 0) ++bad_ram;
                 ++n_ram;
             }

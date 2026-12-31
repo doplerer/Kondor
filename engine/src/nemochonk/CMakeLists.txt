@@ -229,6 +229,9 @@ endif()
 target_include_directories(ncx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ncx ${_engine_root}/third_party/stb ${_engine_root}/include)
 target_link_libraries(ncx PRIVATE nemochonk_core ncx_zstd)
 set_source_files_properties(ncx/ncx_c2_step.cu ncx/ncx_c2_dsa_pp.cu PROPERTIES COMPILE_OPTIONS "--use_fast_math")  # the attention kernels of nc_kernels.cu, same bits
+if(NOT NEMOCHONK_HIP)
+  target_link_libraries(ncx PRIVATE CUDA::cublasLt)
+endif()
 target_compile_options(ncx PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 --expt-relaxed-constexpr -lineinfo>
   $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<BOOL:${NEMOCHONK_PTXAS_VERBOSE}>>:--ptxas-options=-v>)
 # checks and timings of ncx_c2_dsa_pp.cu, from antchonk (MIT); usage at the top of the file
@@ -275,7 +278,7 @@ endif()
 set(_ncx_cpuexp_srcs ncx/ncx_cpu_expert.cpp)
 if(_nc_is_x86)
   list(APPEND _ncx_cpuexp_srcs ncx/ncx_cpu_expert_avx2.cpp ncx/ncx_cpu_expert_avx2q.cpp ncx/ncx_cpu_expert_avx512.cpp
-       ncx/ncx_cpu_expert_avx512vnni.cpp ncx/ncx_cpu_expert_iq_avx2.cpp ncx/ncx_cpu_expert_iq_avx512.cpp ncx/ncx_cpu_expert_c2.cpp
+       ncx/ncx_cpu_expert_avx512vnni.cpp ncx/ncx_cpu_expert_iq_avx2.cpp ncx/ncx_cpu_expert_iq_r4_avx2.cpp ncx/ncx_cpu_expert_iq_avx512.cpp ncx/ncx_cpu_expert_c2.cpp
        ncx/ncx_cpu_expert_c2_avx512.cpp)
 endif()
 add_library(ncx_cpuexp STATIC ${_ncx_cpuexp_srcs})
@@ -309,13 +312,14 @@ int main() {
     target_compile_definitions(ncx_cpuexp PRIVATE NCX_CPUX_HAVE_AVXVNNI=1)
   endif()
   if(MSVC)
-    set_source_files_properties(ncx/ncx_cpu_expert_avx2.cpp ncx/ncx_cpu_expert_avx2q.cpp ncx/ncx_cpu_expert_iq_avx2.cpp ncx/ncx_cpu_expert_c2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    set_source_files_properties(ncx/ncx_cpu_expert_avx2.cpp ncx/ncx_cpu_expert_avx2q.cpp ncx/ncx_cpu_expert_iq_avx2.cpp ncx/ncx_cpu_expert_iq_r4_avx2.cpp ncx/ncx_cpu_expert_c2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
     set_source_files_properties(ncx/ncx_cpu_expert_avx512.cpp ncx/ncx_cpu_expert_avx512vnni.cpp ncx/ncx_cpu_expert_iq_avx512.cpp ncx/ncx_cpu_expert_c2_avx512.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX512")
   else()
     set_source_files_properties(ncx/ncx_cpu_expert_avx512vnni.cpp ncx/ncx_cpu_expert_c2_avx512.cpp PROPERTIES
                                 COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vl;-mavx512dq;-mavx512vnni;-mavx512vbmi;-mavx2;-mfma;-mf16c;-mbmi2")
     target_compile_options(ncx_cpuexp PRIVATE -O3)
-    set_source_files_properties(ncx/ncx_cpu_expert_avx2.cpp ncx/ncx_cpu_expert_avx2q.cpp ncx/ncx_cpu_expert_iq_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
+    set_source_files_properties(ncx/ncx_cpu_expert_avx2.cpp ncx/ncx_cpu_expert_avx2q.cpp ncx/ncx_cpu_expert_iq_avx2.cpp ncx/ncx_cpu_expert_iq_r4_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
+    set_source_files_properties(ncx/ncx_cpu_expert_c2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c;-mbmi")
     set_source_files_properties(ncx/ncx_cpu_expert_avx512.cpp ncx/ncx_cpu_expert_iq_avx512.cpp PROPERTIES
                                 COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vl;-mavx512dq;-mavx2;-mfma;-mf16c;-mbmi2")
   endif()
@@ -361,4 +365,19 @@ target_compile_options(ncx_cpu_expert_test PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O
                        $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-O2>)
 if(_nc_target_cuda_archs)
   set_target_properties(ncx_cpu_expert_test PROPERTIES CUDA_ARCHITECTURES "${_nc_target_cuda_archs}")
+endif()
+
+if(_nc_standalone)
+  if(EXISTS "${_engine_root}/tests/nemochonk/test_ncx_cpu_grouping.cpp")
+    add_executable(ncx_cpu_grouping_test ${_engine_root}/tests/nemochonk/test_ncx_cpu_grouping.cpp ncx/ncx_cpu_expert.cpp)
+    target_include_directories(ncx_cpu_grouping_test PRIVATE ${_engine_root}/include ${CMAKE_CURRENT_SOURCE_DIR}/ncx)
+    target_link_libraries(ncx_cpu_grouping_test PRIVATE Threads::Threads)
+    add_test(NAME ncx_cpu_grouping_test COMMAND ncx_cpu_grouping_test)
+  endif()
+  if(EXISTS "${_engine_root}/tests/nemochonk/test_ncx_ram_policy.cpp")
+    add_executable(ncx_ram_policy_test ${_engine_root}/tests/nemochonk/test_ncx_ram_policy.cpp)
+    target_include_directories(ncx_ram_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ncx)
+    target_compile_features(ncx_ram_policy_test PRIVATE cxx_std_20)
+    add_test(NAME ncx_ram_policy_test COMMAND ncx_ram_policy_test)
+  endif()
 endif()

@@ -24,6 +24,8 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Experts computed on the processor converted the same input many times | Converts it once and shares it, with decoding made for AVX-512 processors | 154 → **169 tok/s** | Makdok, jfo84, doplerer | 1.1.0 |
+| Choosing the word with `top_p` copied and sorted thousands of candidates | The card leaves only the best 1,024 | 0.8 → **0.45 ms** per step, same words | doplerer | 1.1.0 |
 | Writing waited for the processor at every step | One job per step for the card | 132 → **166 tok/s** | Makdok, mlg583, doplerer | 1.0.0 |
 | Giving back a file with small changes wrote it all again, word by word | Copies up to 256 tokens at once | 1.5 to **2.4×** | ShualYearot | 1.0.0 |
 
@@ -31,6 +33,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Kondor 1.0.0 closed at the first message on processors with AVX2 and without AVX-512, if some experts were left on the SSD | Waits for each reading before using it | closed → **works** | doplerer | 1.1.0 |
 | Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle | Lokza, doplerer | 1.0.0 |
 | Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** | doplerer | 1.0.0 |
 | Changing between two variants of a model loaded everything again | Loads only the parts that differ | 18 → **1 s** | doplerer | 1.0.0 |

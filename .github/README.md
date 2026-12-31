@@ -46,10 +46,10 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 <tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,703 J</td><td align="right">1,916 J</td><td align="right"><b>1,804 J</b></td><td align="right">51 % less</td></tr>
 <tr><td><b>Quality:</b> facts found in 128,000 tokens</td><td align="right">88.0 %</td><td align="right">87.5 %</td><td align="right"><b>87.3 %</b></td><td align="right">same</td></tr>
 <tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.3 % *</td><td align="right">97.4 %</td><td align="right"><b>97.4 %</b></td><td align="right">same</td></tr>
-<tr><td><b>Exam:</b> ArXivMath, mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">–</td><td align="right" rowspan="5">too few questions<br>to tell</td></tr>
-<tr><td><b>Exam:</b> BFCL v4, using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td><td align="right">–</td></tr>
-<tr><td><b>Exam:</b> KINA, expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td><td align="right">–</td></tr>
-<tr><td><b>Exam:</b> MultiNRC, reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> ArXivMath, mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right"><b>2 of 6</b></td><td align="right" rowspan="5">too few questions<br>to tell</td></tr>
+<tr><td><b>Exam:</b> BFCL v4, using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td><td align="right"><b>9 of 20</b></td></tr>
+<tr><td><b>Exam:</b> KINA, expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td><td align="right"><b>4 of 15</b></td></tr>
+<tr><td><b>Exam:</b> MultiNRC, reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td><td align="right"><b>3 of 20</b></td></tr>
 <tr><td><b>Exam:</b> MRCR, memory in long texts, average mark</td><td align="right">66 %</td><td align="right">50 %</td><td align="right">–</td></tr>
 <tr><th align="left" rowspan="13">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,366 tok/s</td><td align="right">4,965 tok/s</td><td align="right"><b>4,955 tok/s</b></td><td align="right">2.1×</td></tr>
 <tr><td><b>Write</b></td><td align="right">73 tok/s</td><td align="right">167 tok/s</td><td align="right"><b>185 tok/s</b></td><td align="right">2.6×</td></tr>
@@ -68,7 +68,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 
 <sub>\* Strata against itself, reading in blocks of another size: what rounding alone changes.<br>
 † The two passes gave 175 and 175 of 200 with Strata, and 168 and 169 with Kondor 1.1.0. Reading in blocks of three sizes there is no difference: 86.2 % and 86.1 %. <a href="kondor/BENCHMARKS.md#2-does-it-answer-the-same">Why</a>.<br>
-<b>Exams:</b> right answers in very hard public tests. With so few questions, luck decides more than the engine: without MRCR, 39 of 122 with Kondor and 37 with Strata. Kondor 1.1.0 has not taken them.<br>
+<b>Exams:</b> right answers in very hard public tests. With so few questions, luck decides more than the engine: without MRCR, 39 of 122 with Kondor 1.0.0 and 37 with Strata. Kondor 1.1.0 has only taken four, with the official model: 18 of 61, like 1.0.0, against 22 with Strata.<br>
 <b>Files:</b> <a href="https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF">GSQ-RCO <code>IQ3_XXS</code></a> of ISTA-DASLab, 37 GB. <a href="kondor/BENCHMARKS.md#the-models">What Heretic is and where its file comes from</a>.<br>
 <b>PC:</b> RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two passes. Strata ran with less RAM for experts (11.5 GB, not 13), to fit in this PC. This is one PC: yours will differ.</sub>
 

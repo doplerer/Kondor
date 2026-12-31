@@ -70,25 +70,25 @@ An engine must not change what the model thinks. **Kondor does not:** it is as f
 
 ## 3. How does it do in public exams?
 
-Right answers in very hard public tests, with few questions of each (in KINA, the best model in the world gets 53 %). **They do not say which engine is better:** with so few, luck decides more than the engine. Kondor does worse with the official model and better with Heretic; in total, 39 of 122 against 37.
+Right answers in very hard public tests, with few questions of each (in KINA, the best model in the world gets 53 %). **They do not say which engine is better:** with so few, luck decides more than the engine. Kondor 1.0.0 does worse than Strata with the official model and better with Heretic; in total, 39 of 122 against 37. Kondor 1.1.0 has only taken four exams, with the official model: 18 of 61, like 1.0.0, against 22 with Strata.
 
 <table>
-<tr><th align="left">Model</th><th align="left">Exam</th><th align="left">What it asks</th><th align="right">Strata 0.2.47</th><th align="right">Kondor 1.0.0</th></tr>
-<tr><th align="left" rowspan="6">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td></tr>
-<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td></tr>
-<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td></tr>
-<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td></tr>
-<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>22 of 61</b></td><td align="right"><b>18 of 61</b></td></tr>
-<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">66 %</td><td align="right">50 %</td></tr>
-<tr><th align="left" rowspan="6">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td></tr>
-<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">10 of 20</td></tr>
-<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">0 of 15</td><td align="right">3 of 15</td></tr>
-<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">4 of 20</td><td align="right">4 of 20</td></tr>
-<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>15 of 61</b></td><td align="right"><b>21 of 61</b></td></tr>
-<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">83 %</td><td align="right">67 %</td></tr>
+<tr><th align="left">Model</th><th align="left">Exam</th><th align="left">What it asks</th><th align="right">Strata 0.2.47</th><th align="right">Kondor 1.0.0</th><th align="right">Kondor 1.1.0</th></tr>
+<tr><th align="left" rowspan="6">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">2 of 6</td></tr>
+<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td><td align="right">9 of 20</td></tr>
+<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td><td align="right">4 of 15</td></tr>
+<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td><td align="right">3 of 20</td></tr>
+<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>22 of 61</b></td><td align="right"><b>18 of 61</b></td><td align="right"><b>18 of 61</b></td></tr>
+<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">66 %</td><td align="right">50 %</td><td align="right">–</td></tr>
+<tr><th align="left" rowspan="6">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">–</td></tr>
+<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">10 of 20</td><td align="right">–</td></tr>
+<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">0 of 15</td><td align="right">3 of 15</td><td align="right">–</td></tr>
+<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">4 of 20</td><td align="right">4 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>15 of 61</b></td><td align="right"><b>21 of 61</b></td><td align="right">–</td></tr>
+<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">83 %</td><td align="right">67 %</td><td align="right">–</td></tr>
 </table>
 
-31 December 2026, with [EvalScope](https://github.com/modelscope/evalscope) 1.16.0, high reasoning effort, temperature 1 and `min_p` 0.005. Kondor 1.1.0 has not taken them.
+31 December 2026, with [EvalScope](https://github.com/modelscope/evalscope) 1.16.0, high reasoning effort, temperature 1 and `min_p` 0.005. –: Kondor 1.1.0 has not taken it yet.
 
 ## Earlier versions
 

@@ -13,8 +13,11 @@ README.md explains each test and its limits. Nothing else may use the card while
 import argparse, base64, ctypes, gzip, hashlib, json, math, os, re, socket, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
-import numpy as np
-import psutil
+try:
+    import numpy as np
+    import psutil
+except ImportError as e:
+    raise SystemExit(f"{e}. From the root of the repository: python -m pip install -r terminal\\requirements.txt")
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -103,6 +106,20 @@ class Engine:
 
     def __exit__(self, *_):
         self.close()
+
+
+def model_files(saved):
+    """Like Kondor, but a test never downloads the 40 GB of a model."""
+    def missing(*_):
+        kondor.say = said
+        kondor.stop("The model, or one of its two companions, was not found. Say where the model is with --model FILE.gguf, with the other two beside it.")
+    ask, download, said = kondor.ask, kondor.download, kondor.say
+    kondor.ask = kondor.download = missing
+    kondor.say = lambda *_: None  # it offers a download
+    try:
+        return kondor.model_files(saved)
+    finally:
+        kondor.ask, kondor.download, kondor.say = ask, download, said
 
 
 def free_card():
@@ -234,6 +251,21 @@ def picture():
     return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
 
 
+def old_processor(setup, texts, out):
+    """The first answer on a processor with AVX2 and without AVX-512, which this PC may not be: Kondor 1.0.0 closed there, and no other test saw it."""
+    free_card()
+    env, setup.env = setup.env, {**setup.env, "NCX_CPU_ISA": "avx2"}
+    try:
+        with Engine(setup, out / f"{setup.name}-avx2.log") as e:
+            return len(e.ask(texts["write"][0], 200)[0]) > 100
+    except SystemExit as reason:
+        if "RAM" in str(reason):  # that says nothing about the processor
+            raise
+        return False
+    finally:
+        setup.env = env
+
+
 def works(setup, out, tokenizer):
     """Strata's server with this engine: a picture, a tool, and a conversation that goes on."""
     free_card()
@@ -330,7 +362,7 @@ def report(results, texts, out, wanted):
         right = {n: np.mean([r["right"] for r in runs[n]], 0) for n in names}
         row(f"Facts found in 128,000 tokens, of {len(right[base])}", [" and ".join(str(sum(r["right"])) for r in runs[n]) for n in names], [word(*between(right[n] - right[base]), 0.0) for n in others])
     if "works" in wanted:
-        for k, title in (("picture", "Reads a picture"), ("tool", "Calls a tool"), ("goes_on", "Goes on with its answer")):
+        for k, title in (("picture", "Reads a picture"), ("tool", "Calls a tool"), ("goes_on", "Goes on with its answer"), ("avx2", "Answers on a processor without AVX-512")):
             row(title, ["yes" if results[n]["works"][k] else "**NO**" for n in names])
     if "works" in wanted or "speed" in wanted:
         row("Rewrites two files without a mistake", ["yes" if all(all(r["exact"]) for r in runs[n]) else "**NO**" for n in names])
@@ -370,7 +402,7 @@ def main():
     saved = json.loads(kondor.SAVED.read_text("utf8")) if kondor.SAVED.is_file() else {}
     if o.model:
         saved["model"] = str(o.model.resolve())
-    files = kondor.model_files(saved)
+    files = model_files(saved)
     texts = json.loads(gzip.decompress((HERE / "texts.json.gz").read_bytes()))
     if not o.engine or any("=" not in x for x in o.engine):
         a.error("give the engines: --engine strata=FOLDER --engine kondor=FOLDER")
@@ -385,7 +417,7 @@ def main():
         if "fidelity" in wanted:
             results[s.name]["fidelity"] = fidelity(s, texts, out, o.what == "full", s is setups[0])
         if "works" in wanted:
-            results[s.name]["works"] = works(s, out, tokenizer)
+            results[s.name]["works"] = {**works(s, out, tokenizer), "avx2": old_processor(s, texts, out)}
         say(f"  {time.time() - began:.0f} s")
     if set(wanted) - {"fidelity"}:
         for turn, s in enumerate(setups + (setups[::-1] if o.what == "full" else [])):

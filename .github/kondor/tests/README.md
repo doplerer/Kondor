@@ -8,7 +8,7 @@ Every version of Kondor is compared with the official Strata and with the Kondor
 |---|---|---|
 | **Fidelity** | The engine does not change what the model thinks | Both engines read the same texts. After each word, the probabilities they give to the next one are compared |
 | **Facts** | It does not lose anything in a long conversation | 7,063 villages in one text of 128,000 tokens. For 200 of them: where does it take its wheat, and how many houses has that other village? The two answers are far apart in the text |
-| **Works** | Nothing is broken | A picture, a tool, a conversation that goes on, and two files rewritten without one wrong character |
+| **Works** | Nothing is broken | A picture, a tool, a conversation that goes on, two files rewritten without one wrong character, and an answer as on a processor without AVX-512 |
 | **Speed** | It is really faster | Reading, writing (also at temperature 1 and after a long text), rewriting, the energy of the card and the RAM left free |
 
 Generated answers are not compared word by word: two right engines round differently, and after a few dozen words they write different texts.

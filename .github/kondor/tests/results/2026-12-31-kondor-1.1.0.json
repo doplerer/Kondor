@@ -42,7 +42,8 @@
    "works": {
     "picture": true,
     "tool": true,
-    "goes_on": true
+    "goes_on": true,
+    "avx2": true
    },
    "fidelity": {
     "reading": {
@@ -95,7 +96,8 @@
    "works": {
     "picture": true,
     "tool": true,
-    "goes_on": true
+    "goes_on": true,
+    "avx2": false
    },
    "fidelity": {
     "reading": {
@@ -176,7 +178,8 @@
    "works": {
     "picture": true,
     "tool": true,
-    "goes_on": true
+    "goes_on": true,
+    "avx2": true
    },
    "fidelity": {
     "reading": {

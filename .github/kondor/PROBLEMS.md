@@ -33,7 +33,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
-| Kondor 1.0.0 closed at the first message on processors with AVX2 and without AVX-512, if some experts were left on the SSD | Waits for each reading before using it | closed → **works** | doplerer | 1.1.0 |
+| Kondor 1.0.0 closed at the first message on processors with AVX2 but neither AVX-512 nor AVX-VNNI (such as Ryzen 3000 and 5000, or Intel Core of the 10th generation and older) | Waits for each reading before using it | closed → **works** | doplerer | 1.1.0 |
 | Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle | Lokza, doplerer | 1.0.0 |
 | Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** | doplerer | 1.0.0 |
 | Changing between two variants of a model loaded everything again | Loads only the parts that differ | 18 → **1 s** | doplerer | 1.0.0 |

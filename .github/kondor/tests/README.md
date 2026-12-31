@@ -49,7 +49,7 @@ The facts were harder to choose than expected. A first version, with one answer 
 
 ## The results
 
-In [BENCHMARKS.md](../BENCHMARKS.md), and every number in [`results`](results).
+In [BENCHMARKS.md](../BENCHMARKS.md), and every number in [`results`](results). The files that end in `heretic` are of the uncensored model, the others of the official one.
 
 ## The texts
 

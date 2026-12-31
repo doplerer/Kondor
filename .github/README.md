@@ -36,20 +36,41 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 
 **Kondor 1.0.0 and 1.1.0 against Strata 0.2.47, 31 December 2026.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day, always with [the same tests](kondor/tests/README.md). [All versions and models](kondor/BENCHMARKS.md).
 
-### Mistral 5 Nano 95B
+<table>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.47</th><th align="right">Kondor 1.0.0</th><th align="right">Kondor 1.1.0</th><th align="right">1.1.0 against Strata</th></tr>
+<tr><th align="left" rowspan="13">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,371 tok/s</td><td align="right">4,950 tok/s</td><td align="right"><b>4,922 tok/s</b></td><td align="right">2.1×</td></tr>
+<tr><td><b>Write</b></td><td align="right">77 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>194 tok/s</b></td><td align="right">2.5×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">79 tok/s</td><td align="right">183 tok/s</td><td align="right"><b>198 tok/s</b></td><td align="right">2.5×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">69 tok/s</td><td align="right">176 tok/s</td><td align="right"><b>180 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">141 tok/s</td><td align="right">746 tok/s</td><td align="right"><b>756 tok/s</b></td><td align="right">5.4×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,703 J</td><td align="right">1,916 J</td><td align="right"><b>1,804 J</b></td><td align="right">51 % less</td></tr>
+<tr><td><b>Quality:</b> facts found in 128,000 tokens</td><td align="right">88.0 %</td><td align="right">87.5 %</td><td align="right"><b>87.3 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.3 % *</td><td align="right">97.4 %</td><td align="right"><b>97.4 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Exam:</b> ArXivMath, mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">–</td><td align="right" rowspan="5">too few questions<br>to tell</td></tr>
+<tr><td><b>Exam:</b> BFCL v4, using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> KINA, expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> MultiNRC, reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> MRCR, memory in long texts, average mark</td><td align="right">66 %</td><td align="right">50 %</td><td align="right">–</td></tr>
+<tr><th align="left" rowspan="13">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,366 tok/s</td><td align="right">4,965 tok/s</td><td align="right"><b>4,955 tok/s</b></td><td align="right">2.1×</td></tr>
+<tr><td><b>Write</b></td><td align="right">73 tok/s</td><td align="right">167 tok/s</td><td align="right"><b>185 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">75 tok/s</td><td align="right">169 tok/s</td><td align="right"><b>193 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">176 tok/s</td><td align="right"><b>172 tok/s</b></td><td align="right">2.5×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">135 tok/s</td><td align="right">736 tok/s</td><td align="right"><b>739 tok/s</b></td><td align="right">5.5×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,873 J</td><td align="right">1,996 J</td><td align="right"><b>1,885 J</b></td><td align="right">51 % less</td></tr>
+<tr><td><b>Quality:</b> facts found in 128,000 tokens</td><td align="right">87.5 %</td><td align="right">85.0 %</td><td align="right"><b>84.3 %</b></td><td align="right">same †</td></tr>
+<tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.5 % *</td><td align="right">97.5 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Exam:</b> ArXivMath, mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">–</td><td align="right" rowspan="5">too few questions<br>to tell</td></tr>
+<tr><td><b>Exam:</b> BFCL v4, using tools in long conversations</td><td align="right">9 of 20</td><td align="right">10 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> KINA, expert knowledge of 261 subjects</td><td align="right">0 of 15</td><td align="right">3 of 15</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> MultiNRC, reasoning in Spanish</td><td align="right">4 of 20</td><td align="right">4 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Exam:</b> MRCR, memory in long texts, average mark</td><td align="right">83 %</td><td align="right">67 %</td><td align="right">–</td></tr>
+</table>
 
-|  | Strata 0.2.47 | Kondor 1.0.0 | Kondor 1.1.0 | 1.1.0 against Strata |
-|---|---:|---:|---:|---:|
-| **Read** 128,000 tokens | 2,371 tok/s | 4,950 tok/s | **4,922 tok/s** | 2.1× |
-| **Write** | 77 tok/s | 179 tok/s | **194 tok/s** | 2.5× |
-| **Write**, temperature 1 | 79 tok/s | 183 tok/s | **198 tok/s** | 2.5× |
-| **Write** after 128,000 tokens | 69 tok/s | 176 tok/s | **180 tok/s** | 2.6× |
-| **Rewrite** two files with one change | 141 tok/s | 746 tok/s | **756 tok/s** | 5.4× |
-| **Energy** to write 1,000 tokens | 3,703 J | 1,916 J | **1,804 J** | 51 % less |
-| **Quality:** facts found in 128,000 tokens | 88.0 % | 87.5 % | 87.3 % | same |
-| **Quality:** same first choice as Strata | 97.3 % \* | 97.4 % | 97.4 % | same |
-
-<sub>\* Strata against itself, reading in blocks of another size: what rounding alone changes. [GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), 37 GB. RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two passes. Strata ran with less RAM for experts (11.5 GB, not 13), to fit in this PC. This is one PC: yours will differ.</sub>
+<sub>\* Strata against itself, reading in blocks of another size: what rounding alone changes.<br>
+† The two passes gave 175 and 175 of 200 with Strata, and 168 and 169 with Kondor 1.1.0. Reading in blocks of three sizes there is no difference: 86.2 % and 86.1 %. <a href="kondor/BENCHMARKS.md#2-does-it-answer-the-same">Why</a>.<br>
+<b>Exams:</b> right answers in very hard public tests. With so few questions, luck decides more than the engine: without MRCR, 39 of 122 with Kondor and 37 with Strata. Kondor 1.1.0 has not taken them.<br>
+<b>Files:</b> <a href="https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF">GSQ-RCO <code>IQ3_XXS</code></a> of ISTA-DASLab, 37 GB. <a href="kondor/BENCHMARKS.md#the-models">What Heretic is and where its file comes from</a>.<br>
+<b>PC:</b> RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two passes. Strata ran with less RAM for experts (11.5 GB, not 13), to fit in this PC. This is one PC: yours will differ.</sub>
 
 ## Problems it solves
 
@@ -68,7 +89,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 <tr><th align="left" rowspan="4">Memory and disk</th><td>Kondor 1.0.0 closed at the first message on processors with AVX2 but neither AVX-512 nor AVX-VNNI (such as Ryzen 3000 and 5000, or Intel Core of the 10th generation and older)</td><td>Waits for each reading before using it</td><td align="right">closed → <b>works</b></td><td>doplerer</td><td>1.1.0</td></tr>
 <tr><td>Experts were stored twice, on the card and in RAM</td><td>One copy of each, and the RAM is given back after 5 idle minutes</td><td align="right">19.7 → <b>15.1 GB</b>, 2 GB idle</td><td>Lokza, doplerer</td><td>1.0.0</td></tr>
 <tr><td>Windows read the SSD at half speed</td><td>Closes the model file before reading from it</td><td align="right">3.7 → <b>7 GB/s</b></td><td>doplerer</td><td>1.0.0</td></tr>
-<tr><td>Changing between two variants of a model loaded everything again</td><td>Loads only the parts that differ</td><td align="right">18 → <b>1 s</b></td><td>doplerer</td><td>1.0.0</td></tr>
+<tr><td>Changing between two versions of a model, such as the official one and Heretic (uncensored), loaded everything again</td><td>Loads only the parts that differ</td><td align="right">18 → <b>1 s</b></td><td>doplerer</td><td>1.0.0</td></tr>
 <tr><th align="left" rowspan="2">Pictures</th><td>The processor took half a minute to read a picture</td><td>The card reads it, with space lent by the experts</td><td align="right">29.6 → <b>4.7 s</b></td><td>Niko1221, doplerer</td><td>1.0.0</td></tr>
 <tr><td>A long prompt with a picture lost the fast reading</td><td>It is used there too</td><td align="right">38.5 → <b>29.9 s</b> to the first word, 128,000 tokens</td><td>ibbobud</td><td>1.0.0</td></tr>
 <tr><th align="left" rowspan="3">Already in Strata</th><td>Loading the model read its experts one after another</td><td>Reads them ahead, several at a time</td><td align="right">13.9 → <b>11.0 s</b></td><td>doplerer</td><td>Strata <a href="https://github.com/Niko1221/Strata/pull/12228">0.2.47</a></td></tr>
@@ -103,7 +124,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 | Larger vocabulary and steadier timing for drafts | Alon-W | [`6d3b868`](https://github.com/Niko1221/Strata/commit/6d3b86897) [`f699cd2`](https://github.com/Niko1221/Strata/commit/f699cd20d) | [11699](https://github.com/Niko1221/Strata/pull/11699), open; timing [since 0.2.47](https://github.com/Niko1221/Strata/pull/11696) | 1.0.0 |
 | Skipping empty lanes | SvenMeyer | [`0fef61c`](https://github.com/Niko1221/Strata/commit/0fef61c1b) | [11442](https://github.com/Niko1221/Strata/pull/11442), open | 1.0.0 |
 | Never writing unnamed tokens | TsarSecurity | [`08dc6bf`](https://github.com/Niko1221/Strata/commit/08dc6bf61) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/12029) | 1.0.0 |
-| Changing between two variants of a model without loading it again | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | [explained](https://github.com/Niko1221/Strata/issues/7680) | 1.0.0 |
+| Changing between two versions of a model, such as the official one and Heretic (uncensored), without loading it again | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | [explained](https://github.com/Niko1221/Strata/issues/7680) | 1.0.0 |
 | Reading the experts ahead, several at a time | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/12228) | 1.0.0 |
 | Next rows in advance for experts on the processor | doplerer | [`fa1ea1c`](https://github.com/doplerer/kondor/commit/fa1ea1cad) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/12249) | 1.0.0 |
 
@@ -123,7 +144,7 @@ That is all. The first time, it downloads the model, 40 GB, or uses the one you 
 | **You need** | Windows, an RTX 30 card with 24 GB and NVIDIA driver 580 or newer, 32 GB of RAM and an NVMe SSD |
 | **OpenCode** | Kondor offers to add itself the first time |
 | **Other apps** | `http://127.0.0.1:8090/v1`, model `mistral-5-nano`, no key. OpenAI and Anthropic formats |
-| **Your own model file** | `.\Kondor.bat --model FILE.gguf`, a variant of the [same model](#models). It is remembered |
+| **Your own model file** | `.\Kondor.bat --model FILE.gguf`, another version of the [same model](#models). It is remembered |
 | **Update** | unzip the new version and use it. The model, the settings and the conversations are kept |
 | **Remove** | delete its folder and `%LOCALAPPDATA%\Kondor` |
 

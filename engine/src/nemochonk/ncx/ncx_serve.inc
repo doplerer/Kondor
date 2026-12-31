@@ -536,11 +536,11 @@ static int ncx_sample_gpu(Engine& e, std::vector<float>& row, float temp, float 
 }
 
 // P20: Single-sync multi-row batched GPU logit filter for sampled speculative verify windows (R <= 8).
-// Copies cnt[0..R-1] + first FAST_CAND=256 candidates per row (~16 KiB total) before ONE cudaStreamSynchronize.
-// Any rare row with >256 surviving candidates falls back cleanly to exact ncx_sample_gpu_ptr (100% lossless bit-exact).
+// Copies cnt[0..R-1] + first FAST_CAND candidates per row (16 KiB each) before ONE cudaStreamSynchronize.
+// Any rare row with more surviving candidates falls back cleanly to exact ncx_sample_gpu_ptr (100% lossless bit-exact).
 struct NcxBatchSampler {
     static constexpr int MAX_ROWS = 8;
-    static constexpr int FAST_CAND = 256;
+    static constexpr int FAST_CAND = 2048;  // as many as ncx_sample_gpu_ptr takes
     float* d_max = nullptr;
     int32_t* d_cnt = nullptr;
     int32_t* h_cnt = nullptr;
@@ -572,13 +572,15 @@ struct NcxBatchSampler {
         static const bool batch_on = (!std::getenv("NCX_GPU_SAMPLE") || std::atoi(std::getenv("NCX_GPU_SAMPLE")) != 0) &&
                                      (!std::getenv("NCX_BATCH_SAMPLE") || std::atoi(std::getenv("NCX_BATCH_SAMPLE")) != 0);
         prepared_rows = 0;
-        if (!batch_on || n_rows <= 1 || n_rows > MAX_ROWS || !ensure()) return;
+        if (!batch_on || n_rows < 1 || n_rows > MAX_ROWS || !ensure()) return;
         const float minp_off = (min_p > 0.f) ? (temp * std::log(min_p) - 1e-4f) : -1e30f;
         const float offset = (top_p >= 1.0f && min_p > 0.f)
             ? minp_off
             : (min_p > 0.f ? std::min(minp_off, -16.0f * temp) : -16.0f * temp);
+        // top_p keeps 16 nats of candidates, often tens of thousands, and ncx_sample reads the best 512: cut at 1024, some may be placeholders
+        const int cut = top_k <= 0 && !(top_p >= 1.0f && min_p > 0.f) ? 1024 : top_k;
         ncx::launch_filter_logits_batch(e.d_logits, n_rows, VOCAB, offset, d_max, d_cnt, d_cands, FAST_CAND, e.st,
-                                        top_k, d_hists, d_cuts);
+                                        cut, d_hists, d_cuts);
         CK(cudaMemcpyAsync(h_cnt, d_cnt, (size_t)n_rows * sizeof(int32_t), cudaMemcpyDeviceToHost, e.st));
         CK(cudaMemcpyAsync(h_cands, d_cands, (size_t)n_rows * FAST_CAND * sizeof(ncx::LogitCand), cudaMemcpyDeviceToHost, e.st));
         CK(cudaStreamSynchronize(e.st));

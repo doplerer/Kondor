@@ -34,23 +34,22 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 
 ## Benchmarks
 
-**Kondor 1.0.0 against Strata 0.2.47, 30 December 2026.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day. [All versions and models](kondor/BENCHMARKS.md).
+**Kondor 1.0.0 against Strata 0.2.47, 31 December 2026.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day, always with [the same tests](kondor/tests/README.md). [All versions and models](kondor/BENCHMARKS.md).
 
 ### Mistral 5 Nano 95B
 
 | | Strata 0.2.47 | Kondor 1.0.0 | |
 |---|---:|---:|---:|
-| **Read** 128,000 tokens | 2,291 tok/s | **4,955 tok/s** | 2.2× |
-| **Write** | 98 tok/s | **182 tok/s** | 1.9× |
-| **Write**, temperature 1 | 99 tok/s | **162 tok/s** | 1.6× |
-| **Write** after 128,000 tokens | 76 tok/s | **130 tok/s** | 1.7× |
-| **Rewrite** a file with small changes | 162 tok/s | **713 tok/s** | 4.4× |
-| **Energy** to read 1,000 tokens | 142 J | **67 J** | 53 % less |
-| **Energy** to write 1,000 tokens | 3,063 J | **1,797 J** | 41 % less |
-| **RAM** held while working | 12.8 to 16.9 GB | 14.8 GB | |
-| Facts found in 128,000 tokens | **48 to 49 of 61** | 46 to 47 of 61 | |
+| **Read** 128,000 tokens | 2,371 tok/s | **4,950 tok/s** | 2.1× |
+| **Write** | 77 tok/s | **179 tok/s** | 2.3× |
+| **Write**, temperature 1 | 79 tok/s | **183 tok/s** | 2.3× |
+| **Write** after 128,000 tokens | 69 tok/s | **176 tok/s** | 2.5× |
+| **Rewrite** two files with one change | 141 tok/s | **746 tok/s** | 5.3× |
+| **Energy** to write 1,000 tokens | 3,703 J | **1,916 J** | 48 % less |
+| **Quality:** facts found in 128,000 tokens | 88.0 % | 87.5 % | same |
+| **Quality:** same first choice as Strata | 97.3 % \* | 97.4 % | same |
 
-<sub>[GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), 37 GB. RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two runs each, alternated. Strata ran with less RAM for experts (11.5 GB, not 13) and without its picture reader, to fit in this PC. Facts are the one row where Strata stays slightly ahead; 12 of the 61 were missed in all four runs, so most of the misses come from the model. This is one PC: yours will differ. [How it is measured](kondor/BENCHMARKS.md#how-they-are-measured).</sub>
+<sub>\* Strata against itself, reading in blocks of another size: what rounding alone changes. [GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), 37 GB. RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two passes. Strata ran with less RAM for experts (11.5 GB, not 13), to fit in this PC. This is one PC: yours will differ.</sub>
 
 ## Problems it solves
 

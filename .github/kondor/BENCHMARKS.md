@@ -4,11 +4,35 @@ Every version of Kondor against the Strata of its day, model by model, newest fi
 
 | Kondor | Strata | Date | Models |
 |---|---|---|---|
+| [1.0.0](#kondor-100) | 0.2.47 | 31 December 2026 | [Mistral 5 Nano 95B, speed and quality](#mistral-5-nano-95b-speed-and-quality), with the [standard tests](tests/README.md) |
 | [1.0.0](#kondor-100) | 0.2.47 | 30 December 2026 | [Mistral 5 Nano 95B](#mistral-5-nano-95b), [Mistral 5 Nano 95B, community variant](#mistral-5-nano-95b-community-variant) |
 
 ## Kondor 1.0.0
 
-Against Strata 0.2.47, 30 December 2026.
+Against Strata 0.2.47, 30 and 31 December 2026.
+
+### Mistral 5 Nano 95B, speed and quality
+
+31 December 2026, the official weights, with the [standard tests](tests/README.md). The texts are not those of the day before, so the numbers of both days cannot be mixed. Average of two passes.
+
+| | Strata 0.2.47 | Kondor 1.0.0 | |
+|---|---:|---:|---:|
+| **Read** 128,000 tokens | 2,371 tok/s | **4,950 tok/s** | 2.1× |
+| **Write** | 77 tok/s | **179 tok/s** | 2.3× |
+| **Write**, temperature 1 | 79 tok/s | **183 tok/s** | 2.3× |
+| **Write** after 128,000 tokens | 69 tok/s | **176 tok/s** | 2.5× |
+| **Rewrite** two files with one change | 141 tok/s | **746 tok/s** | 5.3× |
+| **Energy** to write 1,000 tokens | 3,703 J | **1,916 J** | 48 % less |
+| **RAM left free**, at the least | 3.8 GB | **8.1 GB** | |
+| **Facts** found in 128,000 tokens, of 200 | 176 and 176 | 178 and 172 | same |
+| **Same first choice** as Strata, reading up to 20,000 tokens | 97.3 % \* | 97.4 % | same |
+| **Same first choice** as Strata, reading 120,000 tokens | 97.7 % \* | 97.7 % | same |
+| **Same first choice** as Strata, writing | | 97.8 % | same |
+| Picture, tool, conversation that goes on, files without a mistake | all right | all right | |
+
+\* Strata against itself, reading in blocks of another size: what rounding alone changes.
+
+**Kondor does not lose quality.** It is as far from Strata as Strata is from itself. The small difference in facts of the day before, with 61 of them, does not appear with 200 harder ones.
 
 ### Mistral 5 Nano 95B
 
@@ -46,6 +70,8 @@ The same quantization and size, with the weights of an uncensored variant. Kondo
 
 ## How they are measured
 
+From 31 December 2026, with the [standard tests](tests/README.md), which anybody can run. Before that, as follows.
+
 - **PC:** RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11.
 - **Same for both:** the model file, the prompts and the drafter. Two runs each, alternated (Strata, Kondor, Kondor, Strata); the tables give the average.
 - **Read:** one prompt of 128,000 tokens, until the first word.
@@ -55,6 +81,6 @@ The same quantization and size, with the weights of an uncensored variant. Kondo
 - **RAM held:** what the engine keeps for itself while working.
 - **Facts:** facts spread over the 128,000 tokens, asked for at the end. With the official weights, a first round of 21 gave 18 for Strata and 16 to 17 for Kondor, so it was repeated with 61. With the variant only 21 were asked: a small sample.
 - Answers are greedy except where the table says temperature 1.
-- **Settings:** those of [BUILD.md](BUILD.md) for Kondor. Strata ran with 11.5 GB of RAM for experts and without its picture reader: with the 13 GB that Kondor uses, less than 1 GB stayed free.
+- **Settings**, also in the standard tests: those of [BUILD.md](BUILD.md) for Kondor. Strata ran with 11.5 GB of RAM for experts and without its picture reader: with the 13 GB that Kondor uses, less than 1 GB stayed free.
 
 This is one PC: yours will differ.

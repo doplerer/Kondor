@@ -248,7 +248,10 @@ struct Spec2 {
         uint64_t wide_cycles = 0;
         int wide_max_t_used = 0;
         double t_draft = 0, t_verify = 0;
+        double t_forward = 0, t_end = 0, t_feed = 0;  // of t_verify: up to the launch of the last graph, that graph; after it: the MTP cells (NCX_C2_TIME)
+        uint64_t mtp_steps = 0;
     } st;
+    const bool timing = std::getenv("NCX_C2_TIME") && std::atoi(std::getenv("NCX_C2_TIME")) != 0;
 
     explicit Spec2(Engine& eng) : e(eng) {
         cfg.mtp_gate = e.acfg.spec_gate;  // per-class policy (ncx_arch.hpp); the env overrides below win
@@ -547,6 +550,7 @@ static void mtp_chain(Spec2& S, int y_cur, int rem, std::vector<int>& chain, std
     }
     chain.push_back(pr1.tok);
     probs.push_back(pr1.prob);
+    ++S.st.mtp_steps;
 
     const int max_d = std::max(1, std::min({e.acfg.mtp_max_depth, S.cfg.max_t - 1, rem - 1, 7}));
     const int b0 = Spec2::prob_bin(pr1.prob);
@@ -570,6 +574,7 @@ static void mtp_chain(Spec2& S, int y_cur, int rem, std::vector<int>& chain, std
         if (step_dt < 10.0) S.mtp_step_ms = 0.8 * S.mtp_step_ms + 0.2 * step_dt;  // ignore one-time graph-capture spikes
         chain.push_back(pr.tok);
         probs.push_back(pr.prob);
+        ++S.st.mtp_steps;
         const int bd = Spec2::prob_bin(pr.prob);
         run_cur *= S.mp_q(d, bd);
         E_cur += run_cur;
@@ -724,8 +729,16 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     for (int i = 0; i < K; ++i) vt[(size_t)i + 1] = chain[(size_t)i];
     int am[Spec2::MAX_T];
     int n_acc = 0;
+    const auto forwarded = [&] {
+        if (!S.timing) return;
+        const double t1 = now_s();
+        CK(cudaStreamSynchronize(e.st));
+        S.st.t_forward += t1 - tv0;
+        S.st.t_end += now_s() - t1;
+    };
     if (K == 0) {
         e.forward(vt.data(), 1);
+        forwarded();
         if (sampler) {
             e.logits(0, 1);
             if (prepare_sampler) prepare_sampler(1);
@@ -737,6 +750,7 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
         e.record_hist = true;
         e.forward(vt.data(), K + 1);
         e.record_hist = false;
+        forwarded();
         if (sampler) {
             const int lchunk = std::max(1, std::min(e.logit_rows, 8));
             bool matched = true;
@@ -820,6 +834,7 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     // feed back: the trunk consumed y_cur + n_acc drafts; the hidden of the last consumed row is the next h_prev.
     // When n_acc > 0 and decoding continues, batch [chain[0..n_acc-1], bonus] into ONE mtp_kv_only call with save_last_anchor=true
     // so Pass 1 of the next cycle reuses (u0_anchor, x_attn_anchor) via g_reuse with zero redundant W_e/W_h/wk/wv work!
+    const double tf0 = S.timing ? now_s() : 0;
     if (have_mtp) {
         CK(cudaMemcpyAsync(m.h_prev, e.d_final_h + (size_t)n_acc * H, (size_t)H * 2, cudaMemcpyDeviceToDevice, e.st));
         if (n_acc > 0 && !stop && (int)emitted.size() < budget) {
@@ -832,5 +847,6 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
             m.anchor_ready = false;
         }
     }
+    if (S.timing) S.st.t_feed += now_s() - tf0;
     return (int)emitted.size();
 }

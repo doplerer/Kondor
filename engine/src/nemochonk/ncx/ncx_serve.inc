@@ -1491,6 +1491,12 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             mtp_cycles = S.st.plain + S.st.used[0] + S.st.used[1] + S.st.used[2];
             mtp_emitted = S.st.emitted;
             if (S.st.copy_windows) std::fprintf(stderr, "[ncx] copy windows: %llu of %llu verify windows\n", (unsigned long long)S.st.copy_windows, mtp_cycles);
+            if (S.timing && S.st.cycles) {
+                const double k = 1e3 / (double)S.st.cycles;
+                std::fprintf(stderr, "[c2] cycle %.2f ms (%llu, %.2f tokens each): drafts %.2f (%.2f steps), graphs %.2f, last graph %.2f, choosing %.2f, cells %.2f\n", k * (now_s() - tg0),
+                             (unsigned long long)S.st.cycles, (double)S.st.emitted / (double)S.st.cycles, k * S.st.t_draft, (double)S.st.mtp_steps / (double)S.st.cycles, k * S.st.t_forward,
+                             k * S.st.t_end, k * (S.st.t_verify - S.st.t_forward - S.st.t_end), k * S.st.t_feed);
+            }
             wide_cycles = S.st.wide_cycles;
             wide_max_t_used = S.st.wide_max_t_used;
             next = -1;

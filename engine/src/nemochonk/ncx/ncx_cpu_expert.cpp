@@ -369,6 +369,7 @@ struct NcxCpuExpertPool::Impl {
     static constexpr int C2_W2_MAX = 6;            // groups of 16 rows in the longest W2 item
     static constexpr int C2_PLANS = 16;            // layouts kept, by number of units
     bool c2_env = true, c2_on = false;             // allowed; usable with the selected ISA
+    decltype(&c2_rows_dot) c2_dot = nullptr;
     bool c2_ready = false;                         // c2_start() done
     bool c2 = false;                               // layout of the current batch
     std::vector<C2Act> cz, ca;                     // [latents][3] and [n][16]
@@ -445,13 +446,14 @@ struct NcxCpuExpertPool::Impl {
         const C2Act* xs[C2_MMAX];
         float* outs[C2_MMAX];
         if (!t.w2) {
+            if (j0.left) for (unsigned w = 0; j0.left->load(std::memory_order_acquire) > 0;) wait_backoff(w);  // every W2 item waits for the W1 items
             for (int r = t.r0; r < t.r0 + t.nr; r += C2_BLK) {
                 const uint8_t* nx = r + C2_BLK < t.r0 + t.nr ? j0.slab + (size_t)(r + C2_BLK) * C2_NB1 * (size_t)iq_sb_bytes(j0.c1) : next;
                 for (int m0 = 0; m0 < M; m0 += C2_MMAX) {
                     const int mc = std::min(C2_MMAX, M - m0);
                     alignas(64) float h[C2_MMAX][C2_BLK];
                     for (int m = 0; m < mc; ++m) { xs[m] = cz.data() + (size_t)czi[(size_t)mj[m0 + m]] * C2_NB1; outs[m] = h[m]; }
-                    c2_rows_dot(j0.c1, j0.slab, W1_COLS, r, C2_BLK, xs, mc, outs, nx);
+                    c2_dot(j0.c1, j0.slab, W1_COLS, r, C2_BLK, xs, mc, outs, nx);
                     for (int m = 0; m < mc; ++m) {
                         for (int b = 0; b < C2_BLK; b += P1_BLK) post(h[m] + b, 1);
                         c2_quantize(h[m], 1, ca.data() + (size_t)mj[m0 + m] * C2_NB2 + (size_t)(r / C2_BLK));
@@ -465,7 +467,7 @@ struct NcxCpuExpertPool::Impl {
         for (int m0 = 0; m0 < M; m0 += C2_MMAX) {
             const int mc = std::min(C2_MMAX, M - m0);
             for (int m = 0; m < mc; ++m) { xs[m] = ca.data() + (size_t)mj[m0 + m] * C2_NB2; outs[m] = jobs[mj[m0 + m]].y + t.r0; }
-            c2_rows_dot(j0.c2, w2_of(j0), W2_COLS, t.r0, t.nr, xs, mc, outs, next);
+            c2_dot(j0.c2, w2_of(j0), W2_COLS, t.r0, t.nr, xs, mc, outs, next);
         }
     }
     // it: an item already claimed. `done` is only raised at the end, after the last access to the batch.
@@ -747,6 +749,7 @@ bool NcxCpuExpertPool::force_isa(const char* name) {
     else if (!std::strcmp(name, "avx2") && cpu_has("avx2")) {
         I.dot = rows_dot_avx2; I.dotm = rows_dot_m_avx2; I.iq_dot = rows_dot_iq_avx2; I.iq_dotm = rows_dot_iq_m_avx2; I.iq_quant = quantize_q8k_avx2_buf; I.iq_qdot = rows_dot_iq_q8k_avx2; I.post = post128_avx2; I.isa_name = "avx2"; I.allow_avxvnni = false;
         I.c2_on = I.c2_env && cpu_has("bmi1");
+        I.c2_dot = c2_rows_dot;
     }
 #if defined(NCX_CPUX_HAVE_AVXVNNI)
     else if (!std::strcmp(name, "avxvnni") && cpu_has("avxvnni")) {
@@ -755,6 +758,8 @@ bool NcxCpuExpertPool::force_isa(const char* name) {
 #endif
     else if (!std::strcmp(name, "avx512") && cpu_has("avx512")) {
         I.dot = rows_dot_avx512; I.dotm = rows_dot_m_avx512; I.iq_dot = rows_dot_iq_avx512; I.iq_dotm = rows_dot_iq_m_avx512; I.iq_quant = nullptr; I.iq_qdot = nullptr; I.post = post128_avx512; I.isa_name = "avx512";
+        I.c2_on = I.c2_env && cpu_has("avx512vnni") && cpu_has("bmi1");
+        I.c2_dot = c2_rows_dot_avx512;
     } else if ((!std::strcmp(name, "avx1") || !std::strcmp(name, "avx")) && cpu_has("avx1")) {
         I.dot = rows_dot_avx1; I.dotm = rows_dot_m_avx1; I.iq_dot = nullptr; I.iq_dotm = nullptr; I.iq_quant = nullptr; I.iq_qdot = nullptr; I.post = post128_avx1; I.isa_name = "avx1";
     }
@@ -820,7 +825,6 @@ void NcxCpuExpertPool::submit(const NcxCpuExpertJob* jobs, int n) {
             const bool ra = jobs[a.second].left != nullptr, rb = jobs[b.second].left != nullptr;
             return ra != rb ? rb : a < b;
         });
-        std::sort(I.sortbuf.begin(), I.sortbuf.end());
         const int umax = I.c2 ? Impl::C2_UMAX : Impl::UMAX;
         for (int j = 0; j < n; ++j) {
             const bool same = j > 0 && I.sortbuf[(size_t)j].first == I.sortbuf[(size_t)j - 1].first && I.ulen.back() < umax;

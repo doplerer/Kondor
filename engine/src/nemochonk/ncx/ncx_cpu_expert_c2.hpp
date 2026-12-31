@@ -2,8 +2,7 @@
 // IQ2_S, IQ3_XXS, IQ3_S, Q2_K), fed with activations that are already quantised: the caller quantises each vector once and
 // shares it between all the rows, tasks and experts that read it. Results are those of ggml's vec_dot, bit for bit.
 // Only called after cpu_has("avx2") (and BMI1) said yes. No CUDA, no pack headers.
-// NCX_C2_CPU=0 gives the former kernels back (ncx_cpu_expert_iq_avx2.cpp). A processor with AVX-512 keeps its own path, unless
-// NCX_CPU_ISA=avx2 is set.
+// NCX_C2_CPU=0 gives the former kernels back (ncx_cpu_expert_iq_avx2.cpp, ncx_cpu_expert_iq_avx512.cpp).
 #pragma once
 #include "ncx_iq_codec.cuh"
 
@@ -37,6 +36,10 @@ void c2_quantize(const float* x, int nb, C2Act* q);
 // next: where the calling thread will read after this range (prefetched near the end), or null.
 void c2_rows_dot(int code, const uint8_t* base, int K, int r0, int nrows, const C2Act* const* xs, int M, float* const* outs,
                  const uint8_t* next = nullptr);
+
+// the same results with AVX-512 BW, VL, VNNI and VBMI for IQ3_XXS and IQ3_S; the other codes go to c2_rows_dot (ncx_cpu_expert_c2_avx512.cpp)
+void c2_rows_dot_avx512(int code, const uint8_t* base, int K, int r0, int nrows, const C2Act* const* xs, int M, float* const* outs,
+                        const uint8_t* next);
 
 // brings the start of a range into the cache, up to where its c2_rows_dot starts to prefetch (when `next` did not announce it)
 void c2_prefetch(const uint8_t* p);

@@ -4,8 +4,32 @@ Every version of Kondor against the Strata of its day, model by model, newest fi
 
 | Kondor | Strata | Date | Models |
 |---|---|---|---|
+| [1.1.0](#kondor-110) | 0.2.47 | 31 December 2026 | [Mistral 5 Nano 95B, speed and quality](#kondor-110), with the [standard tests](tests/README.md) |
 | [1.0.0](#kondor-100) | 0.2.47 | 31 December 2026 | [Mistral 5 Nano 95B, speed and quality](#mistral-5-nano-95b-speed-and-quality), with the [standard tests](tests/README.md) |
 | [1.0.0](#kondor-100) | 0.2.47 | 30 December 2026 | [Mistral 5 Nano 95B](#mistral-5-nano-95b), [Mistral 5 Nano 95B, community variant](#mistral-5-nano-95b-community-variant) |
+
+## Kondor 1.1.0
+
+Against Strata 0.2.47 and Kondor 1.0.0, 31 December 2026, all three in the same session. The official weights of Mistral 5 Nano 95B, [GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), with the [standard tests](tests/README.md). Average of two passes.
+
+|  | Strata 0.2.47 | Kondor 1.0.0 | Kondor 1.1.0 | 1.1.0 against Strata |
+|---|---:|---:|---:|---:|
+| **Read** 128,000 tokens | 2,371 tok/s | 4,950 tok/s | **4,922 tok/s** | 2.1× |
+| **Write** | 77 tok/s | 179 tok/s | **194 tok/s** | 2.5× |
+| **Write**, temperature 1 | 79 tok/s | 183 tok/s | **198 tok/s** | 2.5× |
+| **Write** after 128,000 tokens | 69 tok/s | 176 tok/s | **180 tok/s** | 2.6× |
+| **Rewrite** two files with one change | 141 tok/s | 746 tok/s | **756 tok/s** | 5.4× |
+| **Energy** to write 1,000 tokens | 3,703 J | 1,916 J | **1,804 J** | 51 % less |
+| **RAM left free**, at the least | 3.8 GB | 8.1 GB | **8.1 GB** |  |
+| **Facts** found in 128,000 tokens, of 200 | 176 and 176 | 178 and 172 | 175 and 174 | same |
+| **Same first choice** as Strata, reading up to 20,000 tokens | 97.3 % \* | 97.4 % | 97.4 % | same |
+| **Same first choice** as Strata, reading 120,000 tokens | 97.7 % \* | 97.7 % | 97.7 % | same |
+| **Same first choice** as Strata, writing |  | 97.8 % | 97.6 % | same |
+| Picture, tool, conversation that goes on, files without a mistake | all right | all right | all right |  |
+
+\* Strata against itself, reading in blocks of another size: what rounding alone changes.
+
+**1.1.0 writes about 8 % faster than 1.0.0 and keeps its quality.** Reading and rewriting are the same. The two passes of 1.0.0 differed by 10 % (170 and 187 tok/s) and those of 1.1.0 by 4 % (190 and 199), so the 8 % is approximate.
 
 ## Kondor 1.0.0
 

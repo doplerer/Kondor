@@ -2,6 +2,7 @@
 // Optional directory argument enables DF2P/graph tests (temporary pack removed on success).
 #include "strata/core/dflash2.hpp"
 #include "strata/kernels/dflash2.hpp"
+#include "strata/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 
@@ -217,7 +218,8 @@ void make_pack(const std::filesystem::path& path, Shape s) {
     require(bool(f), "pack write failed");
 }
 
-void graph(const std::filesystem::path& dir, Shape s) {
+// own_head: the engine gives the product with the head (set_head); the same product must give the same drafts
+uint64_t graph(const std::filesystem::path& dir, Shape s, bool own_head) {
     const auto pack = dir / ("synthetic-df2-" + std::to_string(s.hidden) + ".pack");
     make_pack(pack, s);
     constexpr int vocab = 1024, ctx = 17;
@@ -232,7 +234,15 @@ void graph(const std::filesystem::path& dir, Shape s) {
         head[at + 2 + col % 32] = (uint8_t) (1 + i % 7);
     }
     Device<uint8_t> weights(head);
+    Device<uint8_t> acts(own_head ? native_q8_1_bytes(s.hidden, rows) : 1);
+    int head_calls = 0;
     Dflash2Drafter d;
+    if (own_head)
+        d.set_head([&](const float* x, int n, float* logits, cudaStream_t cs) {
+            ++head_calls;
+            native_quantize_q8_1(x, acts.p, s.hidden, n, cs);
+            native_mmvq(8, weights.p, acts.p, logits, s.hidden, vocab, n, cs);
+        });
     std::string err;
     require(d.load(pack.string(), 0, err), err);
     std::filesystem::remove(pack);
@@ -270,8 +280,10 @@ void graph(const std::filesystem::path& dir, Shape s) {
     require(before == after && tags[0] == 0, "rebuilt KV differs from original");
     check(cudaDeviceSynchronize());
     check(cudaGetLastError());
+    require((head_calls > 0) == own_head, "set_head was not used");
     std::printf("graph %d:%d hidden=%d captures=8 replays=%lld rebuilt=%lld hash=%016llx cudaSuccess\n",
                 s.heads, s.kv, s.hidden, (long long)d.rounds, (long long)d.last_rebuilt, (unsigned long long)hash);
+    return hash;
 }
 } // namespace
 
@@ -285,7 +297,7 @@ int main(int argc, char** argv) {
                 attention(s, 97, 19, 32, tc, causal);
                 attention(s, 2183, 2048, 2064, tc, causal);
             }
-            if (argc > 1) graph(argv[1], s);
+            if (argc > 1) require(graph(argv[1], s, false) == graph(argv[1], s, true), "set_head changes the drafts");
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

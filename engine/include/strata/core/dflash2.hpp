@@ -71,6 +71,10 @@ public:
     /// Tests: an embedding callback and a head given as raw rows of `head_type` (a native_mmvq type).
     using EmbedFn = std::function<void(const int32_t* tokens_dev, int n, float* out, cudaStream_t)>;
     bool bind_raw(EmbedFn embed, const void* head_w, int head_type, int64_t head_rows, const std::vector<int32_t>& vocab, std::string& err);
+    /// An engine with a faster product for its own head: x [rows][n_embd] (the normed rows) -> logits [rows][head_rows], launched on the stream given. Recorded in draft()'s
+    /// graphs: set it after bind_raw and before prepare(). A clone does not inherit it.
+    using HeadFn = std::function<void(const float* x, int rows, float* logits, cudaStream_t)>;
+    void set_head(HeadFn head) { head_fn_ = std::move(head); }
 
     /// Batch slots and layer splits.  A slot's drafter shares this one's immutable pack, embedding callback and draft head (same card) and owns only
     /// its ring, buffers, streams and graphs (about 100 MiB): `clone_alloc` after the parent's `load`, `clone_bind` after its `bind`, then `set_max_drafts` and `prepare` as for the parent.
@@ -390,6 +394,7 @@ private:
 
     // target pieces
     EmbedFn embed_;
+    HeadFn head_fn_;
     const void* head_w_ = nullptr;
     int head_type_ = -1;
     int64_t n_dvocab_ = 0;

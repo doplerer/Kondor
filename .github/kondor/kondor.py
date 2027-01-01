@@ -35,7 +35,7 @@ ENGINE = "strata-nemochonk.exe"  # Strata's server knows the engine by this name
 # The settings of the benchmarks: a 24 GB card and 32 GB of RAM. An environment variable that is already set wins.
 SETTINGS = {
     "NCX_EXCHANGE": "1", "NCX_RAM_IDLE_S": "300", "NCX_BATCH": "1", "NCX_C2_TPP": "0", "NCX_COPY_WINDOW": "256", "NCX_WDDM_GUARD": "1",
-    "NCX_CPU_EXPERTS": "8", "NCX_CPU_MAX_PINNED": "2", "NCX_CPU_MAX_PAGEABLE": "4", "NCX_MTP_HOT_EXPERTS": "512", "STRATA_IDLE_WARMUP": "0",
+    "NCX_CPU_EXPERTS": "8", "NCX_CPU_SHORT_T": "2048", "NCX_CPU_MAX_PINNED": "2", "NCX_CPU_MAX_PAGEABLE": "4", "NCX_MTP_HOT_EXPERTS": "512", "STRATA_IDLE_WARMUP": "0",
 }
 
 

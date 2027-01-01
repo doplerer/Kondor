@@ -23,6 +23,9 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| The drafts guessed few words, so each step wrote about two | A better drafter, DFlash2, which needs half the memory of the earlier one. Kondor downloads it and prepares it | 196 → **238 tok/s**, 2.0 → 2.9 words per step | RedHatAI (the drafter), Z Lab (the method), doplerer | 1.3.0 |
+| The chosen word waited behind the experts that were on their way to the card | The card writes it to RAM directly | 0.78 → **0.20 ms** per step | doplerer | 1.3.0 |
+| Steps of 5 to 8 words did not fit in the fast path | They do | checking 8 words, 28 → **14 ms** | Makdok (the path), doplerer | 1.3.0 |
 | Processors with AVX-VNNI and without AVX-512, such as Intel Core of the 12th to 14th generations, did not use the faster expert kernels of 1.1.0 | They use them too | a tie, simulated here: 176 → 178 tok/s. Not tried on one of them | Makdok, doplerer | 1.2.1 |
 | Since 1.1.0, choosing the word without `top_p` looked at more candidates than it needed | The long list is only for `top_p` | up to **0.02 ms** less per step, same words | doplerer | 1.2.0 |
 | Experts computed on the processor converted the same input many times | Converts it once and shares it, with decoding made for AVX-512 processors | 154 → **169 tok/s** | Makdok, jfo84, doplerer | 1.1.0 |

@@ -14,13 +14,13 @@ The models tuned so far. More will come as better ones appear for this kind of P
 | | |
 |---|---|
 | **File** | [ISTA-DASLab GSQ-RCO `IQ3_XXS`](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF), 3.00 bpw, 34.5 GiB. In its authors' tests it keeps 99.8 % of the original model |
-| **Companions** | DMTP-5 drafter (1.0 GiB) and picture reader (1.6 GiB), from [Strata](https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata) |
+| **Companions** | [DFlash2 drafter](https://huggingface.co/RedHatAI/NemoChonk-Nano-95B-A7B-Preview-speculator.dflash2) of RedHatAI (0.9 GiB, 0.4 once prepared). From [Strata](https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata), picture reader (1.6 GiB) and DMTP-5 drafter (1.0 GiB), for the files that cannot use the other one |
 | **PC** | 24 GB card, 32 GB of RAM, NVMe SSD, Windows. Tested on an RTX 3090 |
-| **On the card** | 15.4 GiB of experts, 2.4 GiB of the rest of the model, the drafter and the conversation. 1.8 GiB stays free |
+| **On the card** | 16.2 GiB of experts, 2.4 GiB of the rest of the model, the drafter and the conversation. 1.8 GiB stays free |
 | **In RAM** | 13 GiB of experts. The last 8 % of them stay on the SSD |
 | **Context** | 458,752 tokens in `q8_0`, up to 2.7 GiB of video memory |
 
-Kondor downloads the three files by itself and uses the settings of the benchmarks below. [What each setting does](kondor/BUILD.md#settings).
+Kondor downloads all of them by itself and uses the settings of the benchmarks below. [What each setting does](kondor/BUILD.md#settings).
 
 </details>
 
@@ -34,32 +34,32 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 
 ## Benchmarks
 
-**Kondor 1.1.0 and 1.2.0 against Strata 0.2.48, 1 January 2027.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day, always with [the same tests](kondor/tests/README.md). [All versions and models](kondor/BENCHMARKS.md).
+**Kondor 1.2.1 and 1.3.0 against Strata 0.2.48, 1 January 2027.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day, always with [the same tests](kondor/tests/README.md). [All versions and models](kondor/BENCHMARKS.md).
 
 <table>
-<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.1.0</th><th align="right">Kondor 1.2.0</th><th align="right">1.2.0 against Strata</th></tr>
-<tr><th align="left" rowspan="9">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,001 tok/s</td><td align="right">4,958 tok/s</td><td align="right"><b>5,106 tok/s</b></td><td align="right">1.7×</td></tr>
-<tr><td><b>Write</b></td><td align="right">74 tok/s</td><td align="right">192 tok/s</td><td align="right"><b>197 tok/s</b></td><td align="right">2.7×</td></tr>
-<tr><td><b>Write</b>, temperature 1</td><td align="right">75 tok/s</td><td align="right">198 tok/s</td><td align="right"><b>199 tok/s</b></td><td align="right">2.6×</td></tr>
-<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">69 tok/s</td><td align="right">181 tok/s</td><td align="right"><b>181 tok/s</b></td><td align="right">2.6×</td></tr>
-<tr><td><b>Rewrite</b> two files with one change</td><td align="right">137 tok/s</td><td align="right">751 tok/s</td><td align="right"><b>765 tok/s</b></td><td align="right">5.6×</td></tr>
-<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,841 J</td><td align="right">1,824 J</td><td align="right"><b>1,774 J</b></td><td align="right">54 % less</td></tr>
-<tr><td><b>Quality:</b> facts known in 128,000 tokens, of 600</td><td align="right">525</td><td align="right">533</td><td align="right"><b>529</b></td><td align="right">same</td></tr>
-<tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.6 % *</td><td align="right">97.3 %</td><td align="right"><b>97.1 %</b></td><td align="right">same</td></tr>
-<tr><td><b>Exams:</b> four very hard public ones, right answers</td><td align="right">22 of 61 †</td><td align="right">18 of 61</td><td align="right">–</td><td align="right">too few questions<br>to tell</td></tr>
-<tr><th align="left" rowspan="9">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,998 tok/s</td><td align="right">4,963 tok/s</td><td align="right"><b>5,083 tok/s</b></td><td align="right">1.7×</td></tr>
-<tr><td><b>Write</b></td><td align="right">73 tok/s</td><td align="right">189 tok/s</td><td align="right"><b>191 tok/s</b></td><td align="right">2.6×</td></tr>
-<tr><td><b>Write</b>, temperature 1</td><td align="right">75 tok/s</td><td align="right">193 tok/s</td><td align="right"><b>191 tok/s</b></td><td align="right">2.6×</td></tr>
-<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>180 tok/s</b></td><td align="right">2.7×</td></tr>
-<tr><td><b>Rewrite</b> two files with one change</td><td align="right">134 tok/s</td><td align="right">745 tok/s</td><td align="right"><b>753 tok/s</b></td><td align="right">5.6×</td></tr>
-<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,887 J</td><td align="right">1,845 J</td><td align="right"><b>1,816 J</b></td><td align="right">53 % less</td></tr>
-<tr><td><b>Quality:</b> facts known in 128,000 tokens, of 600</td><td align="right">524</td><td align="right">513</td><td align="right"><b>520</b></td><td align="right">same</td></tr>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.2.1</th><th align="right">Kondor 1.3.0</th><th align="right">1.3.0 against Strata</th></tr>
+<tr><th align="left" rowspan="9">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,002 tok/s</td><td align="right">5,089 tok/s</td><td align="right"><b>5,086 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">75 tok/s</td><td align="right">196 tok/s</td><td align="right"><b>238 tok/s</b></td><td align="right">3.2×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">74 tok/s</td><td align="right">199 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>213 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">132 tok/s</td><td align="right">758 tok/s</td><td align="right"><b>803 tok/s</b></td><td align="right">6.1×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,829 J</td><td align="right">1,772 J</td><td align="right"><b>1,495 J</b></td><td align="right">61 % less</td></tr>
+<tr><td><b>Quality:</b> facts known in 128,000 tokens, of 600</td><td align="right">525</td><td align="right">529</td><td align="right"><b>529</b></td><td align="right">same</td></tr>
+<tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.6 % *</td><td align="right">97.1 %</td><td align="right"><b>97.1 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Exams:</b> four very hard public ones, right answers</td><td align="right">22 of 61 †</td><td align="right">–</td><td align="right">–</td><td align="right">too few questions<br>to tell</td></tr>
+<tr><th align="left" rowspan="9">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,961 tok/s</td><td align="right">5,044 tok/s</td><td align="right"><b>5,017 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">71 tok/s</td><td align="right">184 tok/s</td><td align="right"><b>224 tok/s</b></td><td align="right">3.2×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">73 tok/s</td><td align="right">189 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">67 tok/s</td><td align="right">180 tok/s</td><td align="right"><b>209 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">129 tok/s</td><td align="right">695 tok/s</td><td align="right"><b>744 tok/s</b></td><td align="right">5.8×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,891 J</td><td align="right">1,888 J</td><td align="right"><b>1,598 J</b></td><td align="right">59 % less</td></tr>
+<tr><td><b>Quality:</b> facts known in 128,000 tokens, of 600</td><td align="right">524</td><td align="right">520</td><td align="right"><b>520</b></td><td align="right">same</td></tr>
 <tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.5 % *</td><td align="right">97.5 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
 <tr><td><b>Exams:</b> four very hard public ones, right answers</td><td align="right">15 of 61 †</td><td align="right">–</td><td align="right">–</td><td align="right">too few questions<br>to tell</td></tr>
 </table>
 
 <sub>\* Strata against itself, reading in blocks of another size: what rounding alone changes.<br>
-† Strata 0.2.47. With so few questions, luck decides more than the engine, so Kondor 1.2.0 has not taken them. Heretic took them with Kondor 1.0.0: 21 of 61. <a href="kondor/BENCHMARKS.md#3-how-does-it-do-in-public-exams">Each exam</a>.<br>
+† Strata 0.2.47. With so few questions, luck decides more than the engine, so these versions have not taken them. Earlier ones did: 18 of 61 with the official model (Kondor 1.1.0) and 21 of 61 with Heretic (Kondor 1.0.0). <a href="kondor/BENCHMARKS.md#3-how-does-it-do-in-public-exams">Each exam</a>.<br>
 <b>Facts:</b> the test is new, and steadier. In the old one Strata found a few more with the official model: <a href="kondor/BENCHMARKS.md#2-does-it-answer-the-same">both are here</a>.<br>
 <b>Files:</b> <a href="https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF">GSQ-RCO <code>IQ3_XXS</code></a> of ISTA-DASLab, 37 GB. <a href="kondor/BENCHMARKS.md#the-models">What Heretic is and where its file comes from</a>.<br>
 <b>PC:</b> RTX 3090 at 350 W, Ryzen 9 9950X3D, 32 GB of RAM, Windows 11. Average of two passes. Strata ran with less RAM for experts (11.5 GB, not 13), to fit in this PC. This is one PC: yours will differ.</sub>
@@ -73,7 +73,10 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 <tr><td>Stopping a long reading lost all of it</td><td>What was read is kept</td><td align="right">goes on from there</td><td>doplerer</td><td>1.0.0</td></tr>
 <tr><th align="left" rowspan="2">Reading</th><td>A long prompt was read below what the card can do</td><td>Fast kernels for these model files</td><td align="right">2,899 → <b>4,550–4,950 tok/s</b> with 128,000 tokens</td><td>Makdok, mlg583</td><td>1.0.0</td></tr>
 <tr><td>Reading slowed down past 262,144 tokens</td><td>Fast path up to 524,288</td><td align="right">2,110 → <b>3,720 tok/s</b> with 383,000 tokens</td><td>doplerer</td><td>1.0.0</td></tr>
-<tr><th align="left" rowspan="6">Writing</th><td>Processors with AVX-VNNI and without AVX-512, such as Intel Core of the 12th to 14th generations, did not use the faster expert kernels of 1.1.0</td><td>They use them too</td><td align="right">a tie, simulated here: 176 → 178 tok/s. Not tried on one of them</td><td>Makdok, doplerer</td><td>1.2.1</td></tr>
+<tr><th align="left" rowspan="9">Writing</th><td>The drafts guessed few words, so each step wrote about two</td><td>A better drafter, DFlash2, which needs half the memory of the earlier one. Kondor downloads it and prepares it</td><td align="right">196 → <b>238 tok/s</b>, 2.0 → 2.9 words per step</td><td>RedHatAI (the drafter), Z Lab (the method), doplerer</td><td>1.3.0</td></tr>
+<tr><td>The chosen word waited behind the experts that were on their way to the card</td><td>The card writes it to RAM directly</td><td align="right">0.78 → <b>0.20 ms</b> per step</td><td>doplerer</td><td>1.3.0</td></tr>
+<tr><td>Steps of 5 to 8 words did not fit in the fast path</td><td>They do</td><td align="right">checking 8 words, 28 → <b>14 ms</b></td><td>Makdok (the path), doplerer</td><td>1.3.0</td></tr>
+<tr><td>Processors with AVX-VNNI and without AVX-512, such as Intel Core of the 12th to 14th generations, did not use the faster expert kernels of 1.1.0</td><td>They use them too</td><td align="right">a tie, simulated here: 176 → 178 tok/s. Not tried on one of them</td><td>Makdok, doplerer</td><td>1.2.1</td></tr>
 <tr><td>Since 1.1.0, choosing the word without <code>top_p</code> looked at more candidates than it needed</td><td>The long list is only for <code>top_p</code></td><td align="right">up to <b>0.02 ms</b> less per step, same words</td><td>doplerer</td><td>1.2.0</td></tr>
 <tr><td>Experts computed on the processor converted the same input many times</td><td>Converts it once and shares it, with decoding made for AVX-512 processors</td><td align="right">154 → <b>169 tok/s</b></td><td>Makdok, jfo84, doplerer</td><td>1.1.0</td></tr>
 <tr><td>Choosing the word with <code>top_p</code> copied and sorted thousands of candidates</td><td>The card leaves only the best 1,024</td><td align="right">0.8 → <b>0.45 ms</b> per step, same words</td><td>doplerer</td><td>1.1.0</td></tr>
@@ -102,6 +105,10 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 | Writing in one job per step | Makdok, brought to Strata by mlg583 | [`eb70c4c`](https://github.com/mlg583/Strata/commit/eb70c4c92) | [proposed](https://github.com/Niko1221/Strata/issues/12544) | 1.0.0 |
 | The same, with the compact `q8_0` memory | doplerer | [`a532b0e`](https://github.com/doplerer/kondor/commit/a532b0e9f) | [after the previous one](https://github.com/Niko1221/Strata/issues/12544) | 1.0.0 |
 | Input converted once for the experts on the processor, and how the work is shared | [Makdok](https://github.com/Makdok/antchonk) | [`f9c0b11`](https://github.com/doplerer/kondor/commit/f9c0b11e2) | [after the previous ones](https://github.com/Niko1221/Strata/issues/12544) | 1.1.0 |
+| DFlash2 drafts: the drafter | [RedHatAI](https://huggingface.co/RedHatAI/NemoChonk-Nano-95B-A7B-Preview-speculator.dflash2), with the method of Z Lab | – | – | 1.3.0 |
+| DFlash2 drafts in this engine, with Strata's own DFlash2 reader | doplerer. First proposed for Strata by [oberdfr](https://github.com/Niko1221/Strata/issues/10664); for AMD, Yxmura | [`7b8cca2`](https://github.com/doplerer/kondor/commit/7b8cca25c) [`c3f410a`](https://github.com/doplerer/kondor/commit/c3f410adb) | for AMD: [12891](https://github.com/Niko1221/Strata/pull/12891), open | 1.3.0 |
+| The chosen word does not wait for the experts | doplerer | [`8ac2381`](https://github.com/doplerer/kondor/commit/8ac2381ce) | goes with writing in one job per step | 1.3.0 |
+| Steps of 5 to 8 words in the fast path | doplerer, on that of Makdok | [`c0ce8b3`](https://github.com/doplerer/kondor/commit/c0ce8b3ab) | goes with writing in one job per step | 1.3.0 |
 | The same, on processors with AVX-VNNI and without AVX-512 | doplerer | [`73c1a1e`](https://github.com/doplerer/kondor/commit/73c1a1e46) | goes with the previous one | 1.2.1 |
 | Decoding IQ3 without tables on AVX-512 processors | the idea, jfo84; for these model files, doplerer | [`f9c0b11`](https://github.com/doplerer/kondor/commit/f9c0b11e2) | jfo84's, for another model: [12634](https://github.com/Niko1221/Strata/pull/12634), open | 1.1.0 |
 | Choosing the word on the card with `top_p` too | doplerer | [`8c0f88c`](https://github.com/doplerer/kondor/commit/8c0f88c21) | [12773](https://github.com/Niko1221/Strata/pull/12773), open | 1.1.0 |
@@ -134,7 +141,7 @@ MIT licence, like Strata and antchonk. AI-assisted code. The model files are not
 1. **[Download Kondor](https://github.com/doplerer/kondor/releases/latest)** and unzip it.
 2. **Double click on `Kondor.bat`.**
 
-That is all. The first time, it downloads the model, 40 GB, or uses the one you already have. Then the chat page opens. Close the window to stop it.
+That is all. The first time, it downloads the model, 41 GB, or uses the one you already have. Then the chat page opens. Close the window to stop it.
 
 | | |
 |---|---|

@@ -18,12 +18,12 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 |---|---|---:|---|---|
 | A long prompt was read below what the card can do | Fast kernels for these model files | 2,899 → **4,550–4,950 tok/s** with 128,000 tokens | Makdok, mlg583 | 1.0.0 |
 | Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** with 383,000 tokens | doplerer | 1.0.0 |
-| Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** | franktheglock, arianwen27 | 1.0.0 |
 
 ## Writing
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Since 1.1.0, choosing the word without `top_p` looked at more candidates than it needed | The long list is only for `top_p` | up to **0.02 ms** less per step, same words | doplerer | 1.2.0 |
 | Experts computed on the processor converted the same input many times | Converts it once and shares it, with decoding made for AVX-512 processors | 154 → **169 tok/s** | Makdok, jfo84, doplerer | 1.1.0 |
 | Choosing the word with `top_p` copied and sorted thousands of candidates | The card leaves only the best 1,024 | 0.8 → **0.45 ms** per step, same words | doplerer | 1.1.0 |
 | Writing waited for the processor at every step | One job per step for the card | 132 → **166 tok/s** | Makdok, mlg583, doplerer | 1.0.0 |
@@ -43,7 +43,6 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
 | The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** | Niko1221, doplerer | 1.0.0 |
-| A long prompt with a picture lost the fast reading | It is used there too | 38.5 → **29.9 s** to the first word, 128,000 tokens | ibbobud | 1.0.0 |
 
 ## Already in Strata
 
@@ -51,6 +50,8 @@ Also part of Kondor, and now in Strata for everyone.
 
 | The problem | What changed | Before → after | By | In Strata since |
 |---|---|---:|---|---|
+| Reading sank when another program used the card | Keeps a margin of video memory | 3,108 → **4,708 tok/s** | franktheglock, arianwen27 | [0.2.48](https://github.com/Niko1221/Strata/pull/12148) |
+| A long prompt with a picture lost the fast reading | It is used there too | 38.5 → **29.9 s** to the first word, 128,000 tokens | ibbobud | [0.2.48](https://github.com/Niko1221/Strata/pull/11861) |
 | Loading the model read its experts one after another | Reads them ahead, several at a time | 13.9 → **11.0 s** | doplerer | [0.2.47](https://github.com/Niko1221/Strata/pull/12228) |
 | Experts on the processor waited for the RAM | Asks for the next rows in advance | 4 to **25 %** less time | doplerer | [0.2.47](https://github.com/Niko1221/Strata/pull/12249) |
 | A few answers could contain unnamed tokens | They are never written | none | TsarSecurity | [0.2.47](https://github.com/Niko1221/Strata/pull/12029) |

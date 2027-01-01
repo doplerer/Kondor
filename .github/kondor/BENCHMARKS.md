@@ -8,7 +8,7 @@ Kondor against the Strata of its day, on the same PC and with the same model. Th
 
 What was measured before is in [Earlier versions](#earlier-versions), and how, in [How it is measured](#how-it-is-measured). If Strata wins somewhere, it is here too.
 
-**Now: Kondor 1.1.0, Strata 0.2.47, 31 December 2026.**
+**Now: Kondor 1.2.0, Strata 0.2.48, 1 January 2027.**
 
 ## The models
 
@@ -18,6 +18,93 @@ What was measured before is in [Earlier versions](#earlier-versions), and how, i
 | **Heretic** | The same model **without censorship**: changed so that it refuses less, with the tool [Heretic](https://github.com/p-e-w/heretic) of p-e-w | [synthetic0x](https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic) | The file above, with the matrices that Heretic changes taken from [the one of synthetic0x](https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic-GGUF). Put together on this PC and not published, 37 GB |
 
 ## 1. Is it faster?
+
+<table>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.1.0</th><th align="right">Kondor 1.2.0</th><th align="right">1.2.0 against Strata</th></tr>
+<tr><th align="left" rowspan="7">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,001 tok/s</td><td align="right">4,958 tok/s</td><td align="right"><b>5,106 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">74 tok/s</td><td align="right">192 tok/s</td><td align="right"><b>197 tok/s</b></td><td align="right">2.7×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">75 tok/s</td><td align="right">198 tok/s</td><td align="right"><b>199 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">69 tok/s</td><td align="right">181 tok/s</td><td align="right"><b>181 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">137 tok/s</td><td align="right">751 tok/s</td><td align="right"><b>765 tok/s</b></td><td align="right">5.6×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,841 J</td><td align="right">1,824 J</td><td align="right"><b>1,774 J</b></td><td align="right">54 % less</td></tr>
+<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.6 GB</td><td align="right">10.3 GB</td><td align="right"><b>10.1 GB</b></td><td align="right"></td></tr>
+<tr><th align="left" rowspan="7">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,998 tok/s</td><td align="right">4,963 tok/s</td><td align="right"><b>5,083 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">73 tok/s</td><td align="right">189 tok/s</td><td align="right"><b>191 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">75 tok/s</td><td align="right">193 tok/s</td><td align="right"><b>191 tok/s</b></td><td align="right">2.6×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>180 tok/s</b></td><td align="right">2.7×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">134 tok/s</td><td align="right">745 tok/s</td><td align="right"><b>753 tok/s</b></td><td align="right">5.6×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,887 J</td><td align="right">1,845 J</td><td align="right"><b>1,816 J</b></td><td align="right">53 % less</td></tr>
+<tr><td><b>RAM left free</b>, at the least</td><td align="right">6.0 GB</td><td align="right">10.8 GB</td><td align="right"><b>10.6 GB</b></td><td align="right"></td></tr>
+</table>
+
+Average of two passes. Between 1.1.0 and 1.2.0 only reading changes, 2 to 3 % faster; the rest is within what two passes of the same engine differ. Strata 0.2.48 reads 27 % faster than 0.2.47, so Kondor's lead there is smaller than before.
+
+## 2. Does it answer the same?
+
+An engine must not change what the model thinks. **Kondor 1.2.0 does not:** it is as far from Strata as Strata is from itself.
+
+<table>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.1.0</th><th align="right">Kondor 1.2.0</th><th align="right"></th></tr>
+<tr><th align="left" rowspan="8">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Facts</b> known in 128,000 tokens, of 600</td><td align="right">525</td><td align="right">533</td><td align="right"><b>529</b></td><td align="right">same</td></tr>
+<tr><td>The same: how badly it guessed each one, in nats (less is better)</td><td align="right">0.516</td><td align="right">0.493</td><td align="right"><b>0.520</b></td><td align="right"></td></tr>
+<tr><td><b>Same next word</b> as Strata, reading up to 20,000 tokens</td><td align="right">97.6 % *</td><td align="right">97.3 %</td><td align="right"><b>97.1 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, reading 120,000 tokens</td><td align="right">97.9 % *</td><td align="right">97.4 %</td><td align="right"><b>97.4 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.6 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
+<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">178 and 178</td><td align="right">173 and 170</td><td align="right"><b>172 and 172</b></td><td align="right"></td></tr>
+<tr><td>A picture, a tool, a conversation that goes on, two files rewritten</td><td align="right">all right</td><td align="right">all right</td><td align="right"><b>all right</b></td><td align="right"></td></tr>
+<tr><td>Answers on a processor with AVX2 and without AVX-512</td><td align="right">yes</td><td align="right">yes</td><td align="right"><b>yes</b></td><td align="right"></td></tr>
+<tr><th align="left" rowspan="8">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Facts</b> known in 128,000 tokens, of 600</td><td align="right">524</td><td align="right">513</td><td align="right"><b>520</b></td><td align="right">same</td></tr>
+<tr><td>The same: how badly it guessed each one, in nats (less is better)</td><td align="right">0.554</td><td align="right">0.620</td><td align="right"><b>0.572</b></td><td align="right"></td></tr>
+<tr><td><b>Same next word</b> as Strata, reading up to 20,000 tokens</td><td align="right">97.5 % *</td><td align="right">97.5 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, reading 120,000 tokens</td><td align="right">97.8 % *</td><td align="right">98.0 %</td><td align="right"><b>97.7 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.5 %</td><td align="right"><b>97.4 %</b></td><td align="right">same</td></tr>
+<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">175 and 175</td><td align="right">169 and 173</td><td align="right"><b>178 and 177</b></td><td align="right"></td></tr>
+<tr><td>A picture, a tool, a conversation that goes on, two files rewritten</td><td align="right">all right</td><td align="right">all right</td><td align="right"><b>all right</b></td><td align="right"></td></tr>
+<tr><td>Answers on a processor with AVX2 and without AVX-512</td><td align="right">yes</td><td align="right">yes</td><td align="right"><b>yes</b></td><td align="right"></td></tr>
+</table>
+
+\* Strata against itself, reading in blocks of another size: what rounding alone changes.
+
+**Kondor 1.1.0 comes out "worse" with Heretic** in the facts, by 0.066 nats each: 513 of 600 against 524. With the official model it does not, and 1.2.0 does not with either.
+
+**The facts test is new.** The right answer is already written, and the engine says how likely it found it. Before, the engine wrote the 200 answers in one go about a single text, where one slip changes several. In that text and with the official model Strata still finds a few more, 178 against 172. With two other texts there is no difference:
+
+| Official, facts right in its own answer, of 200, first pass | Text of the test | Second text | Third text | Total |
+|---|---:|---:|---:|---:|
+| Strata 0.2.48 | 178 | 170 | 174 | **522** |
+| Kondor 1.1.0 | 173 | 168 | 181 | **522** |
+| Kondor 1.2.0 | 172 | 172 | 175 | **519** |
+
+## 3. How does it do in public exams?
+
+Right answers in very hard public tests, with few questions of each (in KINA, the best model in the world gets 53 %). **They do not say which engine is better:** with so few, luck decides more than the engine. Kondor 1.0.0 does worse than Strata with the official model and better with Heretic; in total, 39 of 122 against 37. Kondor 1.1.0 has only taken four exams, with the official model: 18 of 61, like 1.0.0, against 22 with Strata.
+
+<table>
+<tr><th align="left">Model</th><th align="left">Exam</th><th align="left">What it asks</th><th align="right">Strata 0.2.47</th><th align="right">Kondor 1.0.0</th><th align="right">Kondor 1.1.0</th></tr>
+<tr><th align="left" rowspan="6">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">2 of 6</td></tr>
+<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td><td align="right">9 of 20</td></tr>
+<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td><td align="right">4 of 15</td></tr>
+<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td><td align="right">3 of 20</td></tr>
+<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>22 of 61</b></td><td align="right"><b>18 of 61</b></td><td align="right"><b>18 of 61</b></td></tr>
+<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">66 %</td><td align="right">50 %</td><td align="right">–</td></tr>
+<tr><th align="left" rowspan="6">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">–</td></tr>
+<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">10 of 20</td><td align="right">–</td></tr>
+<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">0 of 15</td><td align="right">3 of 15</td><td align="right">–</td></tr>
+<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">4 of 20</td><td align="right">4 of 20</td><td align="right">–</td></tr>
+<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>15 of 61</b></td><td align="right"><b>21 of 61</b></td><td align="right">–</td></tr>
+<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">83 %</td><td align="right">67 %</td><td align="right">–</td></tr>
+</table>
+
+31 December 2026, with [EvalScope](https://github.com/modelscope/evalscope) 1.16.0, high reasoning effort, temperature 1 and `min_p` 0.005. –: Kondor 1.1.0 has not taken it. Kondor 1.2.0 has taken none: they would not tell the engines apart.
+
+## Earlier versions
+
+<details>
+<summary><b>Kondor 1.1.0 against Strata 0.2.47, 31 December 2026</b></summary>
+
+<br>
+
+**Speed**
 
 <table>
 <tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.47</th><th align="right">Kondor 1.0.0</th><th align="right">Kondor 1.1.0</th><th align="right">1.1.0 against Strata</th></tr>
@@ -39,7 +126,7 @@ What was measured before is in [Earlier versions](#earlier-versions), and how, i
 
 Average of two passes. With the official model, those of 1.0.0 differed by 10 % when writing, so what 1.1.0 gains there, 8 %, is approximate.
 
-## 2. Does it answer the same?
+**The same answers**, with the earlier facts test
 
 An engine must not change what the model thinks. **Kondor does not:** it is as far from Strata as Strata is from itself.
 
@@ -68,29 +155,7 @@ An engine must not change what the model thinks. **Kondor does not:** it is as f
 | Strata 0.2.47 | 175 | 170 | 172 | **86.2 %** |
 | Kondor 1.1.0 | 168 and 169 | 173 | 175 | **86.1 %** |
 
-## 3. How does it do in public exams?
-
-Right answers in very hard public tests, with few questions of each (in KINA, the best model in the world gets 53 %). **They do not say which engine is better:** with so few, luck decides more than the engine. Kondor 1.0.0 does worse than Strata with the official model and better with Heretic; in total, 39 of 122 against 37. Kondor 1.1.0 has only taken four exams, with the official model: 18 of 61, like 1.0.0, against 22 with Strata.
-
-<table>
-<tr><th align="left">Model</th><th align="left">Exam</th><th align="left">What it asks</th><th align="right">Strata 0.2.47</th><th align="right">Kondor 1.0.0</th><th align="right">Kondor 1.1.0</th></tr>
-<tr><th align="left" rowspan="6">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">2 of 6</td></tr>
-<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">6 of 20</td><td align="right">9 of 20</td></tr>
-<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">8 of 15</td><td align="right">5 of 15</td><td align="right">4 of 15</td></tr>
-<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">3 of 20</td><td align="right">4 of 20</td><td align="right">3 of 20</td></tr>
-<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>22 of 61</b></td><td align="right"><b>18 of 61</b></td><td align="right"><b>18 of 61</b></td></tr>
-<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">66 %</td><td align="right">50 %</td><td align="right">–</td></tr>
-<tr><th align="left" rowspan="6">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>ArXivMath</b></td><td>Mathematics from new papers</td><td align="right">2 of 6</td><td align="right">3 of 6</td><td align="right">–</td></tr>
-<tr><td><b>BFCL v4</b></td><td>Using tools in long conversations</td><td align="right">9 of 20</td><td align="right">10 of 20</td><td align="right">–</td></tr>
-<tr><td><b>KINA</b></td><td>Expert knowledge of 261 subjects</td><td align="right">0 of 15</td><td align="right">3 of 15</td><td align="right">–</td></tr>
-<tr><td><b>MultiNRC</b></td><td>Reasoning in Spanish</td><td align="right">4 of 20</td><td align="right">4 of 20</td><td align="right">–</td></tr>
-<tr><td><b>Total</b>, without MRCR</td><td></td><td align="right"><b>15 of 61</b></td><td align="right"><b>21 of 61</b></td><td align="right">–</td></tr>
-<tr><td><b>MRCR</b></td><td>Memory in long texts, average mark of 6 questions</td><td align="right">83 %</td><td align="right">67 %</td><td align="right">–</td></tr>
-</table>
-
-31 December 2026, with [EvalScope](https://github.com/modelscope/evalscope) 1.16.0, high reasoning effort, temperature 1 and `min_p` 0.005. –: Kondor 1.1.0 has not taken it yet.
-
-## Earlier versions
+</details>
 
 <details>
 <summary><b>Kondor 1.0.0 against Strata 0.2.47, 30 December 2026</b></summary>

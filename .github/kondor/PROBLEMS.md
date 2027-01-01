@@ -23,6 +23,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Processors with AVX-VNNI and without AVX-512, such as Intel Core of the 12th to 14th generations, did not use the faster expert kernels of 1.1.0 | They use them too | a tie, simulated here: 176 → 178 tok/s. Not tried on one of them | Makdok, doplerer | 1.2.1 |
 | Since 1.1.0, choosing the word without `top_p` looked at more candidates than it needed | The long list is only for `top_p` | up to **0.02 ms** less per step, same words | doplerer | 1.2.0 |
 | Experts computed on the processor converted the same input many times | Converts it once and shares it, with decoding made for AVX-512 processors | 154 → **169 tok/s** | Makdok, jfo84, doplerer | 1.1.0 |
 | Choosing the word with `top_p` copied and sorted thousands of candidates | The card leaves only the best 1,024 | 0.8 → **0.45 ms** per step, same words | doplerer | 1.1.0 |
@@ -33,6 +34,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Since 1.2.0, a long chat that went back to an earlier point filled the card more than it should | The experts get back only the memory that the chat does not need | 23.8 → **23.0 GB** used, going back from 160,000 tokens to 130,000. Until the chat grows again, it writes about 6 % slower: 166 → 156 tok/s | reported by VladFlorinIlie; doplerer | 1.2.1 |
 | Kondor 1.0.0 closed at the first message on processors with AVX2 but neither AVX-512 nor AVX-VNNI (such as Ryzen 3000 and 5000, or Intel Core of the 10th generation and older) | Waits for each reading before using it | closed → **works** | doplerer | 1.1.0 |
 | Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle | Lokza, doplerer | 1.0.0 |
 | Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** | doplerer | 1.0.0 |

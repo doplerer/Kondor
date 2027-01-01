@@ -8,7 +8,7 @@ Kondor against the Strata of its day, on the same PC and with the same model. Th
 
 What was measured before is in [Earlier versions](#earlier-versions), and how, in [How it is measured](#how-it-is-measured). If Strata wins somewhere, it is here too.
 
-**Now: Kondor 1.2.0, Strata 0.2.48, 1 January 2027.**
+**Now: Kondor 1.2.0, Strata 0.2.48, 1 January 2027.** Kondor 1.2.1 only [fixes two things](PROBLEMS.md), and these tests come out the same.
 
 ## The models
 

@@ -24,6 +24,13 @@ class NcxCacheAdapter {
         return nullptr;
     }
 
+    // Tells Core which parts of the payload are copied; Core waits for the card only when it hands them back.
+    static auto report(Engine& e, Sessions::View& v) {
+        return [&e, &v](const uint8_t* part, size_t n) {
+            v.copied(part, n, [&e] { CK(cudaStreamSynchronize(e.st)); });
+        };
+    }
+
 public:
     using View = Sessions::View;
     // Keep the selected state alive through image validation and checkpoint
@@ -112,7 +119,7 @@ public:
             auto& p = *v.state;
             p.ckpts.reserve(cks.size() + 1);
             const auto imgs = p.imgs;
-            if (!ncx_park_save(e, p, live, imgs, cks, false, -1, 0, &staging, kv)) return false;
+            if (!ncx_park_save(e, p, live, imgs, cks, false, -1, 0, &staging, kv, report(e, v))) return false;
             p.prompt_len = live_prompt_len > 0 && live_prompt_len <= p.saved_len ? live_prompt_len : p.saved_len;
             return true;
         };
@@ -128,7 +135,7 @@ public:
             }
             for (const auto& c : resumed)
                 if (c.toks.size() == v.matched)
-                    restored = ncx_park_restore(e, *v.state, c, restored_bytes, restored_mtp, 0, true, &staging, kv);
+                    restored = ncx_park_restore(e, *v.state, c, restored_bytes, restored_mtp, 0, true, &staging, kv, report(e, v));
         };
         strata::core::SessionFileIdentity identity;
         identity.model = std::hash<std::string>{}(e.pack.path) ^ e.pack.size;

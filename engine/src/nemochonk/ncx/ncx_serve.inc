@@ -396,9 +396,12 @@ static size_t ncx_park_need_bytes(const Engine& e, int len, const std::vector<in
 }
 
 // With `kv`, the caller provides the payload buffer: the DSA rows, then one GDP blob per checkpoint. The blobs then stay out of `p`.
+// `copied(part, bytes)` follows each layer whose copy is queued or done.
+struct NcxCopiedNothing { void operator()(const uint8_t*, size_t) const {} };
+template<class Copied = NcxCopiedNothing>
 static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& live, const std::vector<NcxImgSig>& live_imgs,
                           std::vector<NcxCkpt>& cks, bool consume_cks = false, int len_override = -1, int slot = 0,
-                          NcxStagingBuf* stg = nullptr, uint8_t* kv = nullptr) {
+                          NcxStagingBuf* stg = nullptr, uint8_t* kv = nullptr, Copied copied = {}) {
     const int len = (len_override >= 0) ? len_override : e.pos;
     if (len <= 0 || live.size() < (size_t)len) return false;
     p.saved_len = len;
@@ -494,6 +497,7 @@ static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
         if (ikc16_b > 0 && dsa.ikc_f16) {
             CK(cudaMemcpyAsync(b + xoff, dsa.ikc_f16, ikc16_b, cudaMemcpyDeviceToHost, e.st));
         }
+        if (host_copies.empty()) copied(b, lb);
         off += lb;
     }
     if (!host_copies.empty()) {
@@ -523,6 +527,7 @@ static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
             }
             for (auto& t : th) t.join();
         }
+        for (const auto& h : host_copies) copied(h.dst, lb);
     }
     const bool mtp_valid = e.batch_slots <= 1 && e.mtp.loaded && e.mtp.mpos == len - 1 && len > 1 && e.mtp.kc_i8 != nullptr;
     bool any_mtp = false;
@@ -559,9 +564,10 @@ static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
     return true;
 }
 
+template<class Copied = NcxCopiedNothing>
 static bool ncx_park_restore(Engine& e, const NcxParkedConv& p, const NcxCkpt& ck, size_t& h2d_bytes_out,
                              bool& mtp_restored, int slot = 0, bool reset_engine = true,
-                             NcxStagingBuf* stg = nullptr, const uint8_t* kv = nullptr) {
+                             NcxStagingBuf* stg = nullptr, const uint8_t* kv = nullptr, Copied copied = {}) {
     mtp_restored = false;
     if (p.saved_len <= 0 || p.saved_len > e.max_ctx || p.toks.size() != (size_t)p.saved_len ||
         ck.toks.empty() || ck.toks.size() > p.toks.size() || ck.blob.size() != ncx_expected_ckpt_bytes(e)) return false;
@@ -651,6 +657,7 @@ static bool ncx_park_restore(Engine& e, const NcxParkedConv& p, const NcxCkpt& c
             h2d_bytes += 2 * rkc_b + rikc_b;
         }
         h2d_bytes += copy_kc_b + copy_vc_b + copy_ikc_b;
+        if (rhost_copies.empty()) copied(b, saved_lb);
         off += saved_lb;
     }
     if (!rhost_copies.empty()) {
@@ -680,6 +687,7 @@ static bool ncx_park_restore(Engine& e, const NcxParkedConv& p, const NcxCkpt& c
             }
             for (auto& t : th) t.join();
         }
+        for (const auto& h : rhost_copies) copied(h.src, saved_lb);
     }
     if (reset_engine && e.mtp.loaded && ck.mtp_ok && ck.hprev.size() == (size_t)H && p.mtp_w == e.mtp.W_mtp &&
         !p.mtp_ring.empty() && p.mtp_ring.size() == ncx_mtp_ring_bytes(e)) {

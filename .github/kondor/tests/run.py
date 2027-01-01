@@ -46,13 +46,15 @@ class Setup:
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("NCX_", "STRATA_"))}
         self.env = {**clean, **(kondor.SETTINGS if self.kondor else {"NCX_PAGEABLE_RAM_GIB": "2", "STRATA_IDLE_WARMUP": "0"})}
         self.version = subprocess.run([str(self.exe), "--version"], capture_output=True, text=True, env=self.env).stdout.strip().splitlines()[0]
+        number = re.search(r"Kondor (\d+)\.(\d+)", self.version)
+        self.dflash2 = self.kondor and number is not None and tuple(map(int, number.groups())) >= (1, 3)  # the versions that have it
         self.sha = hashlib.sha256(self.exe.read_bytes()).hexdigest()[:16]
 
     def options(self, context=458752, pictures=False):
         """The same for both, except the RAM for experts: Strata needs more besides it, and with 13 GB less than 1 GB of the 32 stayed free."""
-        model, drafter, reader = map(str, self.files)
+        model, drafter, reader, drafts = map(str, self.files)
         return ["--model", model, "--dmtp5", drafter, "--ctx", str(context), "--kv", "q8_0", "--kv-resident", "0", "--vram-reserve-mib", "1792", "--ram-gib", "13" if self.kondor else "9.5",
-                *(["--vision", reader, "--vision-mode", "gpu"] if pictures else [])]
+                *(["--vision", reader, "--vision-mode", "gpu"] if pictures else []), *(["--dflash2", drafts] if self.dflash2 else [])]
 
 
 class Engine:
@@ -113,7 +115,7 @@ def model_files(saved):
     """Like Kondor, but a test never downloads the 40 GB of a model."""
     def missing(*_):
         kondor.say = said
-        kondor.stop("The model, or one of its two companions, was not found. Say where the model is with --model FILE.gguf, with the other two beside it.")
+        kondor.stop("The model, or one of its companions, was not found. Open Kondor once to prepare them, or say where the model is with --model FILE.gguf, with the others beside it.")
     ask, download, said = kondor.ask, kondor.download, kondor.say
     kondor.ask = kondor.download = missing
     kondor.say = lambda *_: None  # it offers a download
@@ -329,7 +331,7 @@ def works(setup, out, tokenizer):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    model, drafter, reader = map(str, setup.files)
+    model, drafter, reader, _ = map(str, setup.files)
     options = setup.options(pictures=True)
     config = out / f"{setup.name}-server.json"
     config.write_text(json.dumps({

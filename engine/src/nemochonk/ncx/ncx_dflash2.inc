@@ -13,6 +13,15 @@ struct Engine::Dflash2 {
     int from = 0;                 // rows below this position are never read by a draft of this request
 };
 
+// before the memory plan: can the drafter share the embeddings and the head of this file?
+bool Engine::dflash2_fits(const std::string& model) {
+    ncx::Pack p;
+    std::string err;
+    if (!p.open(model, err)) return false;
+    const ncx::Tensor *emb = p.find("tok_embeddings.weight"), *head = p.find("output.weight");
+    return emb && head && emb->code == ncx::C_BF16 && head->code == ncx::C_IQ4_XS;
+}
+
 double Engine::dflash2_plan_gib(const std::string& path) {
     std::error_code ec;
     const auto n = std::filesystem::file_size(path, ec);
@@ -23,8 +32,7 @@ bool Engine::load_dflash2(const std::string& path) {
     auto f = std::make_unique<Dflash2>();
     std::string err;
     const auto fail = [&](const char* why) { std::fprintf(stderr, "[ncx] dflash2: %s\n", why); return false; };
-    if (split_on() || tp_on() || peer || batch_slots > 1) return fail("one card and one conversation at a time only");
-    if (embed_t->code != ncx::C_BF16 || lm_head.code != ncx::C_IQ4_XS || !lm_head.raw) return fail("needs BF16 embeddings and an IQ4_XS head");
+    if (!lm_head.raw) return fail("the head of this model is not on the card as it is in its file");
     if (!f->d.load(path, dev, err)) return fail(err.c_str());
     if (f->d.n_embd() != H) return fail("the drafter is of another model");
     for (size_t k = 0; k < f->d.tap_layers().size(); ++k) {

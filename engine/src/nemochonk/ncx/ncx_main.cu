@@ -62,7 +62,7 @@
 #define NCX_VERSION "0.2.35-ncx"
 #endif
 // Kondor's own version. NCX_VERSION stays Strata's: it is part of the key of the saved conversations.
-#define KONDOR_VERSION "1.2.1"
+#define KONDOR_VERSION "1.3.0"
 
 #include <algorithm>
 #include <atomic>
@@ -3246,6 +3246,7 @@ struct Engine {
     // DFlash2 drafts (ncx_dflash2.inc)
     struct Dflash2;
     Dflash2* df2 = nullptr;
+    static bool dflash2_fits(const std::string& model);
     static double dflash2_plan_gib(const std::string& path);
     bool load_dflash2(const std::string& path);
     void embed_row_f32(int tok, float* out);
@@ -11088,7 +11089,7 @@ static int ncx_main_impl(int argc, char** argv) {
         else if (a == "--out") out = nx();
         else if (a == "--teacher-dir") teacher_dir = nx();
         else if (a == "--dmtp5") dmtp_path = nx();
-        else if (a == "--dflash2") dflash2_path = nx();  // these drafts instead of those of --dmtp5
+        else if (a == "--dflash2") dflash2_path = nx();  // these drafts instead of those of --dmtp5, which stay for a model or a setup that cannot use them
         else if (a == "--cpu-experts") cpu_experts_arg = std::atoi(nx().c_str());
         else if (a == "--prefix-cache") prefix_cache_arg = std::atoi(nx().c_str());
         else if (a == "--max-ckpts") max_ckpts_arg = std::atoi(nx().c_str());
@@ -11311,6 +11312,16 @@ static int ncx_main_impl(int argc, char** argv) {
                     p.ctx_gib, p.trunk, p.state, p.kv_max, p.elastic_kv ? "true" : "false", p.scratch, p.experts, p.full ? "full" : "pool", p.nslots, p.total, p.budget);
         return 0;
     }
+#if defined(NCX_DFLASH2)
+    if (!dflash2_path.empty()) {
+        if (slots == 1 && split_k == 0 && !use_tp2 && peer_dev_arg == -1 && Engine::dflash2_fits(model)) {
+            dmtp_path.clear();
+        } else {
+            std::fprintf(stderr, "[ncx] --dflash2 needs BF16 embeddings, an IQ4_XS head, one card and one conversation at a time: %s\n", dmtp_path.empty() ? "no drafts" : "the drafts of --dmtp5 are used");
+            dflash2_path.clear();
+        }
+    }
+#endif
     Engine e;
     e.kv_resident_arg = kv_resident_cli;
 #if !defined(STRATA_USE_HIP)
@@ -11537,7 +11548,7 @@ static int ncx_main_impl(int argc, char** argv) {
         e.mtp.pack.close();
     }
 #if defined(NCX_DFLASH2)
-    if (!dflash2_path.empty() && !e.load_dflash2(dflash2_path)) return 1;
+    if (!dflash2_path.empty() && !e.load_dflash2(dflash2_path)) std::fprintf(stderr, "[ncx] WARNING: continuing without drafts\n");
 #endif
     if (!vision_pack.empty() && vision_enc.is_ondemand_gpu() && (cmd == "serve" || cmd == "image")) {
         size_t fb_v = 0, tb_v = 0;

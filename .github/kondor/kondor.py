@@ -20,6 +20,11 @@ HF = "https://huggingface.co/{}/resolve/main/{}"
 MODEL = ("NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf", 37009231456, "2cf406d8e2e4d1ac09012c77a5e47a0933ff91d2a80b174dffa053b067285276", "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF")
 DRAFTER = ("NemoChonk-Nano-95B-A7B-DMTP5.strata", 1075544064, "af6e03223b72cf7533fee38bd378751f35c94bb081b6051ea75d68ab227aa86a", "strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata")
 PICTURES = ("NemoChonk-Nano-95B-A7B-Vision.strata", 1742110720, "61441ddcea8bba6e78495407f3e85ce6b2d04b9c15a16012b664d32c4b7259bf", "strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata")
+# A better drafter, by RedHatAI with the method of Z Lab. The engine reads it packed in 4 bits; that of Strata stays for the model files that cannot use it
+DRAFTS = ("NemoChonk-Nano-95B-A7B-DFlash2-RedHatAI-Q4.pack", 478960640)
+DRAFTS_FROM = "https://huggingface.co/RedHatAI/NemoChonk-Nano-95B-A7B-Preview-speculator.dflash2/resolve/1c392949825fbed5ca5d949e6b348f065fa1eeb2/"
+DRAFTS_PARTS = (("config.json", 2036, "7bda0c4c9401d51db51cb60dc8e8496a76ee57a70e799dbfe6db653ef04b86cf"),
+                ("model.safetensors", 978000792, "2cb835e0285a14c15e402f7baeb5b9967b6325f29f1869d330f3f13c341bc0f0"))
 WORDS = ("tokenizer/tokenizer.json", 22176222, "d1a79d6979bfe8037c6ef5cb42812ce9e0740261cdcdcd3e42e6e0d7d81547e3", "strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata")
 # NVIDIA's own package, from PyPI: only these two libraries are taken out of it
 CUBLAS = ("https://files.pythonhosted.org/packages/f3/91/bda39230b7a4c102bb724c21b50823efc63544490a885fea0b604911c0ab/nvidia_cublas-13.0.2.14-py3-none-win_amd64.whl",
@@ -128,8 +133,27 @@ def find(item, folders):
                 return p
 
 
+def drafts(beside):
+    """The DFlash2 drafter: downloaded once, and packed as the engine reads it."""
+    done = find(DRAFTS, [beside, HOME / "models"])
+    if done:
+        return done
+    done, parts = HOME / "models" / DRAFTS[0], HOME / "models/dflash2"
+    for name, size, sha in DRAFTS_PARTS:
+        if not (parts / name).is_file():
+            download(DRAFTS_FROM + name, parts / name, size, sha)
+    say("\nPreparing the drafter, once...")
+    sys.path[:0] = [str(TERMINAL / "tools")]
+    import dflash2_pack
+    new = done.with_name(done.name + ".new")
+    dflash2_pack.pack(str(parts / "model.safetensors"), str(parts / "config.json"), str(new), say=lambda *_: None, q4=True)
+    new.replace(done)
+    shutil.rmtree(parts)
+    return done
+
+
 def model_files(saved):
-    """The model, its drafter and its picture reader. A model that another program already downloaded is used where it is."""
+    """The model, its drafter, its picture reader and its DFlash2 drafter. A model that another program already downloaded is used where it is."""
     model = Path(saved["model"]) if saved.get("model") else None
     if model and not model.is_file():
         say(f"{model} is not there any more.")
@@ -141,7 +165,7 @@ def model_files(saved):
         if model:
             say(f"The model was already on this PC: {model}")
         else:
-            say(f"\nThe model, Mistral 5 Nano 95B, is not on this PC yet. With its two companions it takes 40 GB, better on an NVMe SSD.\n"
+            say(f"\nThe model, Mistral 5 Nano 95B, is not on this PC yet. With its companions it takes 41 GB, better on an NVMe SSD.\n"
                 f"  Press Enter to download it to {HOME / 'models'}\n  or type another folder, or the path of the .gguf file if you already have it.")
             answer = ask("> ")
             place = Path(answer) if answer else HOME / "models"
@@ -162,6 +186,7 @@ def model_files(saved):
         if not p.is_file():
             download(HF.format(item[3], item[0]), p, item[1], item[2])
         files.append(p)
+    files.append(drafts(model.parent))
     for p in files:
         try:
             str(p).encode("mbcs", "strict")
@@ -252,7 +277,7 @@ def main():
     nvidia = libraries()
     if a.model:
         saved["model"] = str(a.model.resolve())
-    model, drafter, pictures = model_files(saved)
+    model, drafter, pictures, dflash2 = model_files(saved)
     context = saved.get("context", 458752)
     saved.update(model=str(model), port=port, context=context)
     saved.setdefault("conversations", str(HOME / "conversations"))
@@ -262,7 +287,7 @@ def main():
     tokenizer = words()
     chats = Path(saved["conversations"]) / model.stem  # the engine tells two variants of a model apart only by this folder
     chats.mkdir(parents=True, exist_ok=True)
-    options = ["--dmtp5", str(drafter), "--vision", str(pictures), "--vision-mode", "gpu", "--ram-gib", "13", "--kv", "q8_0", "--kv-resident", "0",
+    options = ["--dmtp5", str(drafter), "--dflash2", str(dflash2), "--vision", str(pictures), "--vision-mode", "gpu", "--ram-gib", "13", "--kv", "q8_0", "--kv-resident", "0",
                "--conversation-cache-mib", "256", "--conversation-cache-slots", "2", "--conversation-spill-dir", str(chats),
                "--conversation-spill-mib", str(saved["conversations_gib"] * 1024), "--conversation-spill-persist", "--vram-reserve-mib", "1792"]
     logs = HOME / "logs"

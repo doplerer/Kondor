@@ -6,7 +6,7 @@ struct Engine::Dflash2 {
     static constexpr int WINDOW = 2048, TYPE_IQ4_XS = 23;
     strata::core::Dflash2Drafter d;
     float* d_taps = nullptr;      // [WINDOW, taps, H] the last rows of the last pass
-    float* h_anchor = nullptr;    // [H] pinned: the embedding of the token to draft from
+    float* h_anchor = nullptr;    // [H] mapped: the embedding of the token to draft from
     float* d_mask = nullptr;      // [7, H] the embedding of the mask token
     std::vector<int32_t> ids;     // the tokens of the last pass, from position pos on
     int pos = 0;
@@ -35,13 +35,15 @@ bool Engine::load_dflash2(const std::string& path) {
     const size_t width = f->d.tap_layers().size() * (size_t)H;
     f->d_taps = dalloc<float>((size_t)Dflash2::WINDOW * width);
     f->d_mask = dalloc<float>((size_t)7 * H);
-    CK(cudaMallocHost(&f->h_anchor, (size_t)H * 4));
+    void* d_anchor = nullptr;
+    CK(cudaHostAlloc((void**)&f->h_anchor, (size_t)H * 4, cudaHostAllocMapped));
+    CK(cudaHostGetDevicePointer(&d_anchor, f->h_anchor, 0));
     std::vector<float> mask((size_t)7 * H);
     for (int r = 0; r < 7; ++r) embed_row_f32(f->d.mask_token(), mask.data() + (size_t)r * H);
     CK(cudaMemcpy(f->d_mask, mask.data(), mask.size() * 4, cudaMemcpyHostToDevice));
-    const float *anchor = f->h_anchor, *masks = f->d_mask;
-    const auto embed = [anchor, masks](const int32_t*, int, float* out, cudaStream_t cs) {  // recorded once: a block is the anchor and seven masks
-        cudaMemcpyAsync(out, anchor, (size_t)H * 4, cudaMemcpyHostToDevice, cs);
+    const float* masks = f->d_mask;
+    const auto embed = [d_anchor, masks](const int32_t*, int, float* out, cudaStream_t cs) {  // recorded once: a block is the anchor and seven masks
+        ncx::c2::launch_copy_words(out, d_anchor, H, cs);
         cudaMemcpyAsync(out + H, masks, (size_t)7 * H * 4, cudaMemcpyDeviceToDevice, cs);
     };
     if (!f->d.bind_raw(embed, lm_head.raw, Dflash2::TYPE_IQ4_XS, VOCAB, {}, err)) return fail(err.c_str());

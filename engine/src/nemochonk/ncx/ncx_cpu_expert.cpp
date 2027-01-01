@@ -831,6 +831,8 @@ bool NcxCpuExpertPool::force_isa(const char* name) {
 #if defined(NCX_CPUX_HAVE_AVXVNNI)
     else if (!std::strcmp(name, "avxvnni") && cpu_has("avxvnni")) {
         I.dot = rows_dot_avx2; I.dotm = rows_dot_m_avx2; I.iq_dot = rows_dot_iq_avxvnni; I.iq_dotm = rows_dot_iq_m_avxvnni; I.iq_quant = quantize_q8k_avx2_buf; I.iq_qdot = rows_dot_iq_q8k_avxvnni; I.iq_r4dot = rows_dot_r4_q8k_avxvnni; I.post = post128_avx2; I.isa_name = "avxvnni"; I.allow_avxvnni = true;
+        I.c2_on = I.c2_env && cpu_has("bmi1");  // faster than the AVX-VNNI rows, and the same results as with avx2
+        I.c2_dot = c2_rows_dot;
     }
 #endif
     else if (!std::strcmp(name, "avx512") && cpu_has("avx512")) {

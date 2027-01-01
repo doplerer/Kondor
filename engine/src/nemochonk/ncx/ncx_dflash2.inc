@@ -44,7 +44,12 @@ bool Engine::load_dflash2(const std::string& path) {
         cudaMemcpyAsync(out, anchor, (size_t)H * 4, cudaMemcpyHostToDevice, cs);
         cudaMemcpyAsync(out + H, masks, (size_t)7 * H * 4, cudaMemcpyDeviceToDevice, cs);
     };
-    if (!f->d.bind_raw(embed, lm_head.raw, Dflash2::TYPE_IQ4_XS, VOCAB, {}, err) || !f->d.prepare(f->d_taps, err)) return fail(err.c_str());
+    if (!f->d.bind_raw(embed, lm_head.raw, Dflash2::TYPE_IQ4_XS, VOCAB, {}, err)) return fail(err.c_str());
+    if (lm_head.lay) {  // the same product as in the trunk, several times faster than the Core's for this format
+        ncx::c2::trunk_scratch(f->d.stream());  // not while a graph is being recorded
+        f->d.set_head([w = lm_head.c2mat()](const float* x, int rows, float* logits, cudaStream_t cs) { ncx::c2::launch_lin(w, ncx::c2::Act(x), rows, logits, cs); });
+    }
+    if (!f->d.prepare(f->d_taps, err)) return fail(err.c_str());
     std::fprintf(stderr, "[ncx] DFlash2 loaded: %.0f MiB of VRAM and %.0f MiB for the rows it reads\n", f->d.vram_bytes() / 1048576.0, (double)Dflash2::WINDOW * width * 4 / 1048576.0);
     df2 = f.release();
     return true;

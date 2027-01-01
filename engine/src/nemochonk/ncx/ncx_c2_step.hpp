@@ -21,7 +21,7 @@
 
 namespace ncx::c2 {
 
-constexpr int LATENT = 768, PAIRS = 10, ROWS = 8, EMB_MAX = 26624, DELTAS = 1024;
+constexpr int LATENT = 768, PAIRS = 10, ROWS = 8, EMB_MAX = ROWS * 3072 * 2, DELTAS = 1024;  // EMB_MAX: ROWS rows of BF16, the widest embedding; with less, wide windows fall back to the slow path
 
 struct Delta {              // the expert g (layer * 512 + number) is now at base (null: no longer on the card)
     int32_t g, pad;

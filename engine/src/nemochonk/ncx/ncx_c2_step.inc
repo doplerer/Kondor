@@ -102,6 +102,7 @@ int Engine::c2_rows() const { return c2 ? c2->rows : 0; }
 // ---------------------------------------------------------------------------------------------- the graphs
 void Engine::c2_mixer(Layer& l, bool sel, int M) {
     nc_wide_read_rmsnorm(d_streams, l.a_read, l.attn_norm, d_normed, M, H, R, EPS, st, pack.is_gguf, nullptr);
+    dflash2_tap(l, M);
     if (l.mixer == 1) {
         run_gdp(l, M, true);
         qlin_write(l.gdp.wo, d_gdp_onorm, M, false, l.a_write, l.a_ret, d_mixer, nullptr);

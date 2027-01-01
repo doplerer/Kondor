@@ -1678,6 +1678,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         }
         live.insert(live.end(), ids.begin() + reused, ids.end());
         if (mtp_live) e.mtp_begin_request(ids.data(), (int)ids.size());
+        e.dflash2_begin(ids, reused);
         // ---- prefill ----
         const int n = (int)ids.size();
         // P08: check elastic/streamed KV capacity upfront and return ERR context_memory instead of exiting the engine process.
@@ -1754,7 +1755,8 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 std::vector<Engine::SuperChunk> rchunks;
                 int cur = o;
                 int round_tot = 0;
-                const int round_end = share_at > o ? std::min(share_at, pp_main_end) : pp_main_end;
+                const int round_all = share_at > o ? std::min(share_at, pp_main_end) : pp_main_end;
+                const int round_end = e.has_dflash2() ? std::min(round_all, std::max(o, n - 2048)) : round_all;  // the drafter reads the last rows of a prompt from plain passes
                 while (cur < round_end) {
                     const int Tc = ncx::next_serve_prefill_chunk(cur, n, cut, ppc, tmax, e.pp_on, e.Tcap, e.Tmax);
                     if (Tc <= 0 || round_tot + Tc > e.pp_super_T || cur + Tc > round_end) break;
@@ -1973,7 +1975,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             }
             const size_t local_exp = e.pack.experts.size() > (size_t)e.peer_expert_count ? (e.pack.experts.size() - (size_t)e.peer_expert_count) : 1;
             const bool peer_shrunk = e.peer_pool && (size_t)e.tier.nhot_active * 4 < local_exp;
-            S.cfg.use_mtp = mtp_live && e.acfg.spec_mtp && !peer_shrunk;  // the MTP cells are filled during prefill and checkpointed (sp-draft)
+            S.cfg.use_mtp = (mtp_live || e.has_dflash2()) && e.acfg.spec_mtp && !peer_shrunk;  // the MTP cells are filled during prefill and checkpointed (sp-draft)
             S.cfg.rho0 = e.acfg.spec_rho0;
             S.cfg.max_t = e.acfg.spec_max_t;
             std::vector<int> pred;
@@ -2057,6 +2059,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 if (strata::core::slot_hold_reached(hold, gen_cnt, max_new)) { finish = "hold"; break; }
             }
             e.cpu_experts_on = cpu_prev;
+            e.dflash2_flush();
             e.split_drain();
             if (e.nxt) e.nxt->cpu_experts_on = cpu_prev;
             if (e.tp_peer) { e.tp_drain(); e.tp_peer->cpu_experts_on = cpu_prev; }

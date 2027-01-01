@@ -604,7 +604,7 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
         if (S.cw_src >= 0 && S.cw_run < cw_start(S)) budget = std::min(budget, cw_start(S) - S.cw_run);  // a long window begins at the same token in every run
     }
 #endif
-    const bool have_mtp = m.loaded && S.cfg.use_mtp;
+    const bool have_mtp = m.loaded && S.cfg.use_mtp, have_df2 = e.has_dflash2() && S.cfg.use_mtp;
     const double c1 = S.cn[1] ? S.cw[1] : 7.5;
     const double plain_rate = 1.0 / c1;
     ++S.st.cycles;
@@ -622,7 +622,7 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     // Only bypass MTP launch for lookup when lookup has a strong, multi-token match (or MTP is unavailable);
     // otherwise evaluate MTP and pick whichever source delivers higher expected tokens/ms.
     const bool look_strong = (c_look.src >= 0) &&
-                             (!have_mtp || (c_look.match_len >= 6 && (int)c_look.toks.size() >= 3 && c_look.rate >= plain_rate * 1.45)
+                             (!(have_mtp || have_df2) || (c_look.match_len >= 6 && (int)c_look.toks.size() >= 3 && c_look.rate >= plain_rate * 1.45)
                                         || (c_look.match_len >= 8 && (int)c_look.toks.size() >= 4));
     if (c_pred.src >= 0) {
         chain = c_pred.toks;
@@ -632,14 +632,15 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
         chain = c_look.toks;
         src = c_look.src;
         bin = c_look.bin;
-    } else if (have_mtp && can_draft) {
+    } else if ((have_mtp || have_df2) && can_draft) {
         ++S.since_mtp;
         if (S.mtp_rate_ratio >= S.cfg.mtp_gate || S.since_mtp >= S.cfg.mtp_probe_every) {
             S.since_mtp = 0;
             std::vector<int> ch;
             std::vector<float> pr;
             const double t0 = now_s();
-            mtp_chain(S, y_cur, budget, ch, pr);
+            if (have_df2) e.dflash2_draft(y_cur, std::min(S.cfg.max_t, budget) - 1, ch, pr);
+            else mtp_chain(S, y_cur, budget, ch, pr);
             const double dt = 1e3 * (now_s() - t0);
             if (dt < 15.0) S.mtp_draft_ms = 0.8 * S.mtp_draft_ms + 0.2 * dt;  // ignore one-time graph-capture spikes
             mtp_cell_done = true;

@@ -44,6 +44,10 @@
 #include "ncx_tp2.cuh"
 #include "ncx_sm120.hpp"
 #include "ncx_vision.hpp"
+#if defined(NCX_DFLASH2)
+#include "ncx_dflash2.hpp"
+#include "strata/core/dflash2.hpp"
+#endif
 #include "nc_pdl.cuh"
 #if defined(_WIN32) && !defined(STRATA_USE_HIP)
 #include "strata/platform/vram_guard.hpp"
@@ -455,6 +459,7 @@ struct Dsa : DsaCache {
 };
 struct Layer {
     int lid = 0, mixer = 0 /*0 none,1 gdp,2 dsa*/, ffn = 0 /*0 none,1 dense,2 moe*/, moe_slot = -1;
+    int tap = -1;  // which of the blocks a DFlash2 drafter reads
     bf16* attn_norm = nullptr;
     float *a_read = nullptr, *a_write = nullptr, *a_ret = nullptr;
     Gdp gdp;
@@ -3235,6 +3240,28 @@ struct Engine {
         int n_gdp_commit = 0;
         void reset_ring(int p0 = 0) { mpos = p0; mpos_lo = p0; ring_max_written = p0; anchor_ready = false; }
     } mtp;
+#if defined(NCX_DFLASH2)
+    // DFlash2 drafts (ncx_dflash2.inc)
+    struct Dflash2;
+    Dflash2* df2 = nullptr;
+    static double dflash2_plan_gib(const std::string& path);
+    bool load_dflash2(const std::string& path);
+    void embed_row_f32(int tok, float* out);
+    void dflash2_tap(const Layer& l, int T);
+    void dflash2_pass(const int* toks, int T);
+    int dflash2_pending(int& lo, size_t& row);
+    void dflash2_flush();
+    void dflash2_begin(const std::vector<int>& prompt, int resume);
+    void dflash2_draft(int y, int want, std::vector<int>& toks, std::vector<float>& probs);
+    bool has_dflash2() const { return df2 != nullptr; }
+#else
+    bool has_dflash2() const { return false; }
+    void dflash2_tap(const Layer&, int) {}
+    void dflash2_pass(const int*, int) {}
+    void dflash2_flush() {}
+    void dflash2_begin(const std::vector<int>&, int) {}
+    void dflash2_draft(int, int, std::vector<int>&, std::vector<float>&) {}
+#endif
     bool load_dmtp(const std::string& path);
     void mtp_begin_request(const int* prompt, int n);
     void mtp_note_tokens(const int* toks, int n);
@@ -9799,6 +9826,7 @@ void Engine::forward(const int* ids, int T) {
         CK(cudaStreamSynchronize(st));
         release_tmp_kv_mirror();
     }
+    if (has_dflash2()) dflash2_pass(ids, T);
     if (T <= 8 && c2_ready(T)) { c2_forward(ids, T); return; }
     c2_settle();
     ++promo_gen;
@@ -9872,6 +9900,7 @@ void Engine::forward(const int* ids, int T) {
 #endif
     auto mixer_body = [&](Layer& l, bool fuse_ffn_read) {
         if ((dbgp & 4) && l.mixer == 1) return;
+        dflash2_tap(l, T);
         const bool fpq = (!normed_ready && hip_xq != nullptr && hip_xsc != nullptr);
         if (!normed_ready) nc_wide_read_rmsnorm(d_streams, l.a_read, l.attn_norm, d_normed, T, H, R, EPS, st, pack.is_gguf, nullptr, fpq ? hip_xq : nullptr, fpq ? hip_xsc : nullptr);
         bool wo_pq = false;
@@ -10814,6 +10843,9 @@ void Engine::logits_argmax(int row0, int n, int* out) {
     }
 }
 
+#if defined(NCX_DFLASH2)
+#include "ncx_dflash2.inc"
+#endif
 #include "ncx_c2_step.inc"
 #include "ncx_dmtp.inc"
 #include "ncx_fastmtp.inc"
@@ -11004,7 +11036,7 @@ static int ncx_main_impl(int argc, char** argv) {
 #if defined(STRATA_USE_HIP)
     if (cmd == "vmmtest") return ncx_vmmtest();  // elastic KV buffers: independence + kernel write / read-back
 #endif
-    std::string model, ids_s, prompts, out, taps, teacher_dir, dmtp_path, vision_pack, vision_mode = "auto", image_path, ids_file, gpu_ids_arg;
+    std::string model, ids_s, prompts, out, taps, teacher_dir, dmtp_path, dflash2_path, vision_pack, vision_mode = "auto", image_path, ids_file, gpu_ids_arg;
     bool info_kv = false;
     bool vision_gpu = false;
     bool kv_arg_set = false;
@@ -11054,6 +11086,7 @@ static int ncx_main_impl(int argc, char** argv) {
         else if (a == "--out") out = nx();
         else if (a == "--teacher-dir") teacher_dir = nx();
         else if (a == "--dmtp5") dmtp_path = nx();
+        else if (a == "--dflash2") dflash2_path = nx();  // these drafts instead of those of --dmtp5
         else if (a == "--cpu-experts") cpu_experts_arg = std::atoi(nx().c_str());
         else if (a == "--prefix-cache") prefix_cache_arg = std::atoi(nx().c_str());
         else if (a == "--max-ckpts") max_ckpts_arg = std::atoi(nx().c_str());
@@ -11360,6 +11393,9 @@ static int ncx_main_impl(int argc, char** argv) {
         // GDP verify-window history (~9 MiB ver_fused) is reserved separately via want_hist / history_reserve.
         e.mtp_gib_plan = mtp_plan_gib(m_bud, dmtp_path);
     }
+#if defined(NCX_DFLASH2)
+    if (!dflash2_path.empty()) e.mtp_gib_plan = Engine::dflash2_plan_gib(dflash2_path);
+#endif
     if (cmd == "longctx") {
         // Reserve decode headroom when a requested checkpoint size equals --ctx (e.g. --ids 524288,1048576 --ctx 1048576 --gen 32).
         const int gen_need = gen > 0 ? gen : 32;
@@ -11498,6 +11534,9 @@ static int ncx_main_impl(int argc, char** argv) {
         e.mtp.loaded = false;
         e.mtp.pack.close();
     }
+#if defined(NCX_DFLASH2)
+    if (!dflash2_path.empty() && !e.load_dflash2(dflash2_path)) return 1;
+#endif
     if (!vision_pack.empty() && vision_enc.is_ondemand_gpu() && (cmd == "serve" || cmd == "image")) {
         size_t fb_v = 0, tb_v = 0;
         const size_t eff_fb_v = e.budget_free_vram(&fb_v, &tb_v);

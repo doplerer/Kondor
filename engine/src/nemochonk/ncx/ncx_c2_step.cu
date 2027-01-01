@@ -42,6 +42,10 @@ __global__ void k_begin(const In* __restrict__ in, Dev* __restrict__ dev, uint8_
     if (tid < rows) { dev[tid].pos = pos + tid; dev[tid].seq = seq; dev[tid].kv_len = pos + tid + 1; }
 }
 
+__global__ void k_copy_words(uint32_t* __restrict__ dst, const uint32_t* __restrict__ src, int words) {
+    for (int i = (int)(blockIdx.x * blockDim.x + threadIdx.x); i < words; i += (int)(gridDim.x * blockDim.x)) dst[i] = src[i];
+}
+
 __global__ void k_publish(const int32_t* __restrict__ ids, const bf16* __restrict__ z, const Dev* __restrict__ dev, Pub* __restrict__ out, int rows) {
     ncpdl::wait();
     ncpdl::trigger();  // the experts need nothing from this kernel (ready of launch_experts)
@@ -436,6 +440,9 @@ __global__ void k_dsa_merge(const float* __restrict__ part_o, const float* __res
 }  // namespace
 
 void launch_begin(const In* in, Dev* dev, uint8_t* emb, ExpDesc* tab, int rows, cudaStream_t st) { ncpdl::launch(k_begin, dim3(1), dim3(256), 0, st, in, dev, emb, tab, rows); }
+void launch_copy_words(void* dst, const void* src, int words, cudaStream_t st) {
+    k_copy_words<<<(unsigned)std::min(32, (words + 255) / 256), 256, 0, st>>>((uint32_t*)dst, (const uint32_t*)src, words);
+}
 void launch_publish(const int32_t* ids, const bf16* z, const Dev* dev, Pub* out, int rows, cudaStream_t st) {
     ncpdl::launch(k_publish, dim3(1), dim3(256), 0, st, ids, z, dev, out, rows);
 }

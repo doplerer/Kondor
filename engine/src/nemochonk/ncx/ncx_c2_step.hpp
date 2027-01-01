@@ -55,6 +55,9 @@ struct Dev {                // on the card, one per row of the window, written b
 void launch_begin(const In* in, Dev* dev, uint8_t* emb, ExpDesc* tab, int rows, cudaStream_t st);
 // expert numbers + latents (BF16 -> F32), then the flag
 void launch_publish(const int32_t* ids, const __nv_bfloat16* z, const Dev* dev, Pub* out, int rows, cudaStream_t st);
+// A copy of a few words by a kernel, to or from mapped host memory (its address on the card): cudaMemcpyAsync would wait for the experts that are on their way on
+// another stream, 4 ms after a window with many of them (Windows, RTX 3090)
+void launch_copy_words(void* dst, const void* src, int words, cudaStream_t st);
 // per row: out = sum over k of wts[k] * y_k, y_k from the card (y) or from the host (y_host): same order and rounding as launch_expert_combine
 void launch_sum(const Src* src, const float* y, const float* y_host, const float* wts, __nv_bfloat16* out, int rows, cudaStream_t st);
 

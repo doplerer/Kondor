@@ -1617,6 +1617,8 @@ struct Engine {
     std::vector<std::pair<uint64_t, cudaGraphExec_t>> seg_graphs;
     int32_t* d_amax_id = nullptr;
     float* d_amax_val = nullptr;
+    int32_t* h_amax = nullptr;  // mapped, for argmax_rows
+    void* m_amax = nullptr;     // h_amax as the card sees it
     cudaEvent_t ev_emb_done = nullptr;
     bool emb_inflight = false;
     void* d_cublas_ws = nullptr;

@@ -598,6 +598,16 @@ void Engine::mtp_forward(const int* tok, const bf16* hidden, int N, const bf16* 
 
 void Engine::argmax_rows(int n, int* out) {
     for (int i = 0; i < n; ++i) nc_argmax_f32(d_logits + (size_t)i * VOCAB, VOCAB, d_amax_id + i, d_amax_val + i, st);
+    if (c2) {  // experts may be on their way
+        if (!h_amax) {
+            CK(cudaHostAlloc((void**)&h_amax, 64 * 4, cudaHostAllocMapped));
+            CK(cudaHostGetDevicePointer(&m_amax, h_amax, 0));
+        }
+        ncx::c2::launch_copy_words(m_amax, d_amax_id, n, st);
+        CK(cudaStreamSynchronize(st));
+        for (int i = 0; i < n; ++i) out[i] = (int)h_amax[i];
+        return;
+    }
     int32_t r[64] = {};
     CK(cudaMemcpyAsync(r, d_amax_id, (size_t)n * 4, cudaMemcpyDeviceToHost, st));
     CK(cudaStreamSynchronize(st));

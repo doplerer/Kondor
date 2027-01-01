@@ -872,6 +872,7 @@ struct NcxBatchSampler {
     int32_t* h_cnt = nullptr;
     ncx::LogitCand* d_cands = nullptr;
     ncx::LogitCand* h_cands = nullptr;
+    void *m_cnt = nullptr, *m_cands = nullptr;  // h_cnt and h_cands as the card sees them
     uint32_t* d_hists = nullptr;
     float* d_cuts = nullptr;
     bool init_done = false, init_ok = false;
@@ -883,9 +884,11 @@ struct NcxBatchSampler {
         init_done = true;
         if (cudaMalloc((void**)&d_max, MAX_ROWS * sizeof(float)) == cudaSuccess &&
             cudaMalloc((void**)&d_cnt, MAX_ROWS * sizeof(int32_t)) == cudaSuccess &&
-            cudaMallocHost((void**)&h_cnt, MAX_ROWS * sizeof(int32_t)) == cudaSuccess &&
+            cudaHostAlloc((void**)&h_cnt, MAX_ROWS * sizeof(int32_t), cudaHostAllocMapped) == cudaSuccess &&
+            cudaHostGetDevicePointer(&m_cnt, h_cnt, 0) == cudaSuccess &&
             cudaMalloc((void**)&d_cands, (size_t)MAX_ROWS * WIDE_CAND * sizeof(ncx::LogitCand)) == cudaSuccess &&
-            cudaMallocHost((void**)&h_cands, (size_t)MAX_ROWS * WIDE_CAND * sizeof(ncx::LogitCand)) == cudaSuccess &&
+            cudaHostAlloc((void**)&h_cands, (size_t)MAX_ROWS * WIDE_CAND * sizeof(ncx::LogitCand), cudaHostAllocMapped) == cudaSuccess &&
+            cudaHostGetDevicePointer(&m_cands, h_cands, 0) == cudaSuccess &&
             cudaMalloc((void**)&d_hists, (size_t)MAX_ROWS * 256u * sizeof(uint32_t)) == cudaSuccess &&
             cudaMalloc((void**)&d_cuts, MAX_ROWS * sizeof(float)) == cudaSuccess) {
             init_ok = true;
@@ -909,8 +912,13 @@ struct NcxBatchSampler {
             : (min_p > 0.f ? std::min(minp_off, -16.0f * temp) : -16.0f * temp);
         ncx::launch_filter_logits_batch(e.d_logits, n_rows, VOCAB, offset, d_max, d_cnt, d_cands, cap, e.st,
                                         wide ? 1024 : top_k, d_hists, d_cuts);
-        CK(cudaMemcpyAsync(h_cnt, d_cnt, (size_t)n_rows * sizeof(int32_t), cudaMemcpyDeviceToHost, e.st));
-        CK(cudaMemcpyAsync(h_cands, d_cands, (size_t)n_rows * cap * sizeof(ncx::LogitCand), cudaMemcpyDeviceToHost, e.st));
+        if (e.c2) {  // experts may be on their way
+            ncx::c2::launch_copy_words(m_cnt, d_cnt, n_rows, e.st);
+            ncx::c2::launch_copy_words(m_cands, d_cands, (int)((size_t)n_rows * cap * sizeof(ncx::LogitCand) / 4), e.st);
+        } else {
+            CK(cudaMemcpyAsync(h_cnt, d_cnt, (size_t)n_rows * sizeof(int32_t), cudaMemcpyDeviceToHost, e.st));
+            CK(cudaMemcpyAsync(h_cands, d_cands, (size_t)n_rows * cap * sizeof(ncx::LogitCand), cudaMemcpyDeviceToHost, e.st));
+        }
         CK(cudaStreamSynchronize(e.st));
         prepared_rows = n_rows;
     }

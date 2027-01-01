@@ -3330,6 +3330,11 @@ __global__ void select_pair_kernel(const float* hp_, const float* unary_, const 
     }
 }
 
+__global__ void soft_cap_kernel(float* val, int n, float cap) {
+    const int i = threadIdx.x;
+    if (i < n) val[i] = cap * tanhf(val[i] / cap);
+}
+
 __global__ void select_walk_kernel(const float* pair_sc_, const int32_t* tok_, int rows, int32_t* out_tok_, float* out_prob_) {
     const float* DF2_PDL_RESTRICT pair_sc = pair_sc_;
     const int32_t* DF2_PDL_RESTRICT tok = tok_;
@@ -4349,6 +4354,11 @@ void df2_topk(const float* logits, int n, const int32_t* idx_map, int rows, uint
     check("topk_merge");
 }
 #endif
+
+void df2_soft_cap(float* val, int rows, float cap, void* stream) {
+    launch_pdl(soft_cap_kernel, dim3(1), dim3(kDf2Rows * kDf2TopK), 0, (cudaStream_t) stream, val, rows * kDf2TopK, cap);
+    check("soft_cap");
+}
 
 void df2_select(const float* hp, const float* unary, const int32_t* tok, const uint16_t* pred_cb, const uint16_t* succ_cb, int rank, int rows,
                 const int32_t* anchor_tok, int32_t* out_tok, float* out_prob, void* stream, bool cb_q4) {

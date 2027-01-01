@@ -173,5 +173,41 @@ class PackWithoutTorch(unittest.TestCase):
         self.assertEqual(a.read_bytes(), b.read_bytes(), "byte for byte the same file")
 
 
+class SpeculatorsPack(unittest.TestCase):
+    """A drafter in the format of the speculators library: its own config keys, drafts from the anchor's row and 2 query heads per K/V head."""
+
+    def test_config_and_padded_heads(self):
+        layer = {k: v for k, v in CFG.items() if k != "dflash_config"}
+        layer.update(layer_types=["sliding_attention"] * L, attention_bias=False)
+        cfg = {"speculators_model_type": "dflash2", "transformer_layer_config": layer, "draft_vocab_size": VOCAB, "sample_from_anchor": True, "selector_unary_soft_cap": 30.0,
+               "sliding_window_non_causal": True, "block_size": 8, "conv_group_size": 16, "conv_kernel_size": 2, "mask_token_id": 7, "selector_rank": RANK, "selector_top_k": 4,
+               "aux_hidden_state_layer_ids": [1, 2, 3], "speculators_config": {"verifier": {"name_or_path": "some/model"}}}
+        arrays = tensors()
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            write_safetensors(d / "model.safetensors", arrays)
+            (d / "config.json").write_text(json.dumps(cfg))
+            new.pack(str(d / "model.safetensors"), str(d / "config.json"), str(d / "out.pack"), say=lambda *_: None)
+            raw = (d / "out.pack").read_bytes()
+            cfg["draft_vocab_size"] = VOCAB // 2
+            (d / "config.json").write_text(json.dumps(cfg))
+            with self.assertRaises(ValueError):
+                new.pack(str(d / "model.safetensors"), str(d / "config.json"), str(d / "no.pack"), say=lambda *_: None)
+        n = struct.unpack_from("<I", raw, 8)[0]
+        lines = raw[12:12 + n].decode().splitlines()
+        for want in ("cfg heads 4", "cfg kv_heads 1", "cfg from_anchor 1", "cfg unary_cap 30.0", "cfg taps 1,2,3", "cfg source speculators:some/model"):
+            self.assertIn(want, lines)
+        self.assertFalse(any(x.startswith("cfg causal") for x in lines))
+        shape = {x.split()[1]: (int(x.split()[3]), int(x.split()[4]), int(x.split()[5]), int(x.split()[6])) for x in lines if x.startswith("t ")}
+        at = lambda name: raw[12 + n + shape[name][2]:12 + n + shape[name][2] + shape[name][3]]
+        q, o = "layers.0.self_attn.q_proj.weight", "layers.0.self_attn.o_proj.weight"
+        self.assertEqual(shape[q][:2], (4 * HD, H))
+        self.assertEqual(shape[o][:2], (H, 4 * HD))
+        real = new.quant_q8_0((bf16(arrays[q]).astype(np.uint32) << 16).view(np.float32))
+        self.assertEqual(at(q), real + bytes(len(real)))   # the two heads, then two of zeros
+        blocks = np.frombuffer(at(o), np.uint8).reshape(H, 4, 34)   # 4 heads of 32 values: one Q8_0 block each
+        self.assertTrue(blocks[:, :2].any() and not blocks[:, 2:].any())
+
+
 if __name__ == "__main__":
     unittest.main()

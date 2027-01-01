@@ -381,6 +381,9 @@ private:
     // DF2P v1 Flash-Next defaults; cfg records override these before allocation.
     int N_ = 2560, L_ = 5, NH_ = 32, NKV_ = 8, HD_ = 128, I_ = 7680, window_ = 2048, group_ = 16, rank_ = 256, mask_token_ = 0;
     float theta_ = 10000.0f, eps_ = 1e-6f;
+    int row0_ = 1;             // the block row of the first draft: the first mask, or 0, the anchor itself (cfg from_anchor)
+    float unary_cap_ = 0.0f;   // > 0: the candidates' head scores are soft-capped before the selector (cfg unary_cap)
+    bool plain_rows() const { return row0_ == 1 && unary_cap_ == 0.0f; }   // what the overlap, two-branch, tree and batched drafts are written for
     std::vector<int> taps_;
     std::string pack_tap_, pack_source_;
     int64_t vocab_ = 0;

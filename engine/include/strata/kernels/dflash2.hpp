@@ -154,6 +154,9 @@ bool df2_head_i8_mma_topk(const int8_t* w_i8, const float* w_sc, const int32_t* 
                           const float* fn_rows, int n_in, int ndraft,
                           uint32_t* scratch, float* top_val, int32_t* top_tok, void* stream);
 
+/// val[i] = cap * tanh(val[i] / cap) for the rows x 16 scores of df2_topk (the order does not change). CUDA and HIP.
+void df2_soft_cap(float* val, int rows, float cap, void* stream);
+
 /// The candidate selector's walk: for row i = 0..rows-1 the 16 candidates' scores are unary[i][j] + dot(succ[tok[i][j]],
 /// pred[prev] * hp[i]) over `rank` values (codebooks are bf16 rows of `rank`), the pick is the argmax, prev = the pick.  Writes
 /// out_tok[i] and out_prob[i] (the softmax probability of the pick among the 16).  `prev0` is read from *anchor_tok on the device.

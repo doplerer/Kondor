@@ -109,10 +109,35 @@ def quant_q4_0(w):
     return out.tobytes()
 
 
+def from_speculators(cfg):
+    """A config.json of the speculators library (speculators_model_type "dflash2") -> the keys pack() reads. Two things such a drafter may have and the
+    others do not: it drafts from the anchor's own row (sample_from_anchor), and its head's scores are capped before the selector (selector_unary_soft_cap)."""
+    t = cfg["transformer_layer_config"]
+    if cfg["draft_vocab_size"] != t["vocab_size"] or t.get("attention_bias") or set(t["layer_types"]) != {"sliding_attention"}:
+        raise ValueError("unsupported speculators drafter: it needs the whole vocabulary, no attention bias and sliding attention in every layer")
+    return dict(t, is_causal=not cfg.get("sliding_window_non_causal", True), from_anchor=bool(cfg.get("sample_from_anchor")), unary_cap=float(cfg.get("selector_unary_soft_cap") or 0),
+                source="speculators:" + cfg["speculators_config"]["verifier"]["name_or_path"],
+                dflash_config={"block_size": cfg["block_size"], "conv_group_size": cfg["conv_group_size"], "conv_kernel_size": cfg["conv_kernel_size"], "mask_token_id": cfg["mask_token_id"],
+                               "selector_rank": cfg["selector_rank"], "selector_top_k": cfg["selector_top_k"], "target_layer_ids": cfg["aux_hidden_state_layer_ids"]})
+
+
+def pad_query_heads(w, heads, kv_heads, head_dim):
+    """w: [heads * head_dim][n]. The engine's attention runs query heads in groups of four that share a K/V head. With another number of them per K/V head (6, say),
+    heads of zeros are added after each K/V head's own. Their output meets columns of zeros in o_proj (padded the same way), so the result does not change."""
+    per = heads // kv_heads
+    out = np.zeros((kv_heads, (per + 3) // 4 * 4, head_dim, w.shape[1]), np.float32)
+    out[:, :per] = w.reshape(kv_heads, per, head_dim, w.shape[1])
+    return out.reshape(-1, w.shape[1])
+
+
 def pack(st_path, cfg_path, out_path, say=print, q4=False, q4_selector=False):
     """Write the engine's runtime file for the drafter in `st_path` (+ its config.json). Returns the number of bytes written."""
     with open(cfg_path, encoding="utf-8") as fh:
         cfg = json.load(fh)
+    if cfg.get("speculators_model_type") == "dflash2":
+        cfg = from_speculators(cfg)
+    heads, kv_heads, head_dim = cfg["num_attention_heads"], cfg["num_key_value_heads"], cfg["head_dim"]
+    pad = "from_anchor" in cfg and (heads // kv_heads) % 4 != 0
     dc = cfg["dflash_config"]
     f = SafeTensors(st_path)
     tensors = []
@@ -125,6 +150,10 @@ def pack(st_path, cfg_path, out_path, say=print, q4=False, q4_selector=False):
     def mat(name, new=None):
         w = load_tensor(f, name)
         assert w.ndim == 2
+        if pad and name.endswith("q_proj.weight"):
+            w = pad_query_heads(w, heads, kv_heads, head_dim)
+        elif pad and name.endswith("o_proj.weight"):
+            w = np.ascontiguousarray(pad_query_heads(w.T, heads, kv_heads, head_dim).T)
         if q4:
             add(new or name, "q4_0", w.shape, quant_q4_0(w))
         else:
@@ -156,12 +185,14 @@ def pack(st_path, cfg_path, out_path, say=print, q4=False, q4_selector=False):
         a = raw_bf16(f, "candidate_selector." + n)
         add("candidate_selector." + n, "bf16", a.shape, a.tobytes())
 
-    if cfg.get("hidden_size") == 2048 and dc.get("target_layer_ids") == [19, 23, 27, 31, 35]:
+    if "source" in cfg:
+        src_label = cfg["source"]
+    elif cfg.get("hidden_size") == 2048 and dc.get("target_layer_ids") == [19, 23, 27, 31, 35]:
         src_label = "RadixArk/Qwen4-35B-A3B-Dflash2"
     else:
         src_label = "incoai/Qwen3.8-Flash-Next-DFlash2 a22a1744"
     meta = {
-        "hidden": cfg["hidden_size"], "layers": L, "heads": cfg["num_attention_heads"], "kv_heads": cfg["num_key_value_heads"],
+        "hidden": cfg["hidden_size"], "layers": L, "heads": (heads // kv_heads + 3) // 4 * 4 * kv_heads if pad else heads, "kv_heads": kv_heads,
         "head_dim": cfg["head_dim"], "inter": cfg["intermediate_size"], "window": cfg["sliding_window"], "rope_theta": cfg["rope_parameters"]["rope_theta"],
         "eps": cfg["rms_norm_eps"], "block": dc["block_size"], "conv_group": dc["conv_group_size"], "conv_kernel": dc["conv_kernel_size"],
         "mask_token": dc["mask_token_id"], "rank": dc["selector_rank"], "top_k": dc["selector_top_k"], "taps": dc["target_layer_ids"],
@@ -169,6 +200,10 @@ def pack(st_path, cfg_path, out_path, say=print, q4=False, q4_selector=False):
     }
     if cfg.get("is_causal"):   # block attention causal inside the drafted rows (RadixArk Qwen4-35B-A3B-Dflash2); absent: non-causal (Flash-Next)
         meta["causal"] = 1
+    if cfg.get("from_anchor"):   # the first draft comes from the anchor's row, not from the first mask's
+        meta["from_anchor"] = 1
+    if cfg.get("unary_cap"):   # the candidates' head scores s become cap * tanh(s / cap) before the selector
+        meta["unary_cap"] = cfg["unary_cap"]
     # offsets: relative to the end of the (padded) index; 256-byte aligned
     off = 0
     for t in tensors:

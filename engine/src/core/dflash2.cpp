@@ -444,6 +444,8 @@ bool Dflash2Drafter::load(const std::string& path, int device, std::string& err)
             else if (key == "rank") rank_ = std::atoi(c);
             else if (key == "mask_token") mask_token_ = std::atoi(c);
             else if (key == "vocab") vocab_ = std::atoll(c);
+            else if (key == "from_anchor") row0_ = std::atoi(c) ? 0 : 1;
+            else if (key == "unary_cap") unary_cap_ = (float) std::atof(c);
             else if (key == "tap") pack_tap_ = c;
             else if (key == "source") pack_source_ = c;
             else if (key == "taps") {
@@ -480,6 +482,9 @@ bool Dflash2Drafter::load(const std::string& path, int device, std::string& err)
         err = "dflash2: unsupported DF2P geometry (check attention heads, 512-wide GEMM tiles, convolution, block, window and selector)";
         return false;
     }
+#if defined(STRATA_GPU_METAL) || defined(STRATA_USE_SYCL)
+    if (!plain_rows()) { err = "dflash2: packs with from_anchor or unary_cap need CUDA or HIP"; return false; }
+#endif
     // Check the index before tiling or capturing: the GEMMs take their dimensions from
     // the weight tensors while their destination buffers are sized from the pack geometry.
     try {
@@ -1479,18 +1484,18 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool rope) 
             cudaMemcpyAsync(fn_save_, fn_, (size_t) B * (size_t) N_ * sizeof(float), cudaMemcpyDeviceToDevice, cs);
 #if defined(STRATA_Q4_LITE)
         if (dhead_planar_q4_rows_ == 0)
-            native_quantize_q8_1(fn_ + N_, xq_, N_, ndraft_, cs);   // rows 1..7, the head's format
+            native_quantize_q8_1(fn_ + row0_ * N_, xq_, N_, ndraft_, cs);   // the drafts' rows, the head's format
 #else
-        native_quantize_q8_1(fn_ + N_, xq_, N_, ndraft_, cs);   // rows 1..7, the head's format
+        native_quantize_q8_1(fn_ + row0_ * N_, xq_, N_, ndraft_, cs);   // the drafts' rows, the head's format
 #endif
         // Opt-in STRATA_DF2_KV_FUSE=1: layer L_-1's df2_conv_rms_quant already planar-quantized rows 0..7 of fn_
         // into xqp_/xdp_ bit-identically; reuse rows 1..ndraft_ at +N_ / +(N_/32) when xdp_ has >= 9 rows capacity.
         const size_t block_width_q = std::max({(size_t) N_, (size_t) NH_ * (size_t) HD_, (size_t) I_});
         const bool reuse_fn_q = kv_fuse_ && !skip_part("small") &&
                                 ((size_t) (kRows + 1) * (size_t) (N_ / 32) <= (size_t) kRows * (block_width_q / 32) + 64);
-        const uint8_t* sel_xq = reuse_fn_q ? (xqp_ + N_) : xqp_;
-        const float* sel_xd = reuse_fn_q ? (xdp_ + N_ / 32) : xdp_;
-        if (!reuse_fn_q) df2_quant_rows(fn_ + N_, N_, ndraft_, xqp_, xdp_, cs);   // and the selector projection's
+        const uint8_t* sel_xq = reuse_fn_q ? (xqp_ + row0_ * N_) : xqp_;
+        const float* sel_xd = reuse_fn_q ? (xdp_ + row0_ * (N_ / 32)) : xdp_;
+        if (!reuse_fn_q) df2_quant_rows(fn_ + row0_ * N_, N_, ndraft_, xqp_, xdp_, cs);   // and the selector projection's
         if (split_head_ && !tree_mode_) {
             gemm({"candidate_selector.hidden_projection.weight"}, {hsel_}, ndraft_, cs, sel_xq, sel_xd);
             return true;
@@ -1509,7 +1514,7 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool rope) 
                 const int max_r = short_base_ + (short_live_on_ ? kShortlistLiveMax : 0);
                 fused_short_done = kernels::df2_head_i8_mma_topk(
                     short_i8_, short_sc_, short_vocab_, max_r, short_live_on_ ? short_n_dev_ : nullptr,
-                    fn_ + N_, N_, ndraft_, short_scratch_, topval_, toptok_, cs);
+                    fn_ + row0_ * N_, N_, ndraft_, short_scratch_, topval_, toptok_, cs);
             }
 #endif
             if (!fused_short_done) {
@@ -1548,6 +1553,9 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool rope) 
             df2_topk(logits_, (int) n_dvocab_, dvocab_, ndraft_, topscratch_, topval_, toptok_, cs);
             stamp("df2_topk");
         }
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_SYCL)
+        if (unary_cap_ > 0.0f) df2_soft_cap(topval_, ndraft_, unary_cap_, cs);
+#endif
         if (hs_fork) cudaStreamWaitEvent(cs, ev_hs_[1], 0);
         else gemm({"candidate_selector.hidden_projection.weight"}, {hsel_}, ndraft_, cs, sel_xq, sel_xd);
         stamp("gemm:candidate_selector.hidden_projection");
@@ -1707,6 +1715,7 @@ bool Dflash2Drafter::clone_alloc(const Dflash2Drafter& parent, std::string& err)
     const OnDevice on_device(device_);
     N_ = parent.N_; L_ = parent.L_; NH_ = parent.NH_; NKV_ = parent.NKV_; HD_ = parent.HD_; I_ = parent.I_; window_ = parent.window_;
     group_ = parent.group_; rank_ = parent.rank_; mask_token_ = parent.mask_token_; theta_ = parent.theta_; eps_ = parent.eps_;
+    row0_ = parent.row0_; unary_cap_ = parent.unary_cap_;
     taps_ = parent.taps_; vocab_ = parent.vocab_; q4_ = parent.q4_; tensors_ = parent.tensors_;
     blob_ = parent.blob_; blob_shared_ = true;
     if (green_ == nullptr) green_ = parent.green_;
@@ -1926,6 +1935,7 @@ void Dflash2Drafter::set_max_drafts(int n) {
 }
 
 void Dflash2Drafter::set_tree_mode(bool on, bool tail_sink) {
+    on = on && plain_rows();
 #if !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_SYCL) && defined(CUDART_VERSION) && CUDART_VERSION >= 11010
     if (on) spec_ctx_cancel();
 #endif
@@ -1941,6 +1951,7 @@ void Dflash2Drafter::set_tree_mode(bool on, bool tail_sink) {
 }
 
 void Dflash2Drafter::set_tree16_mode(bool on, bool tail_sink) {
+    on = on && plain_rows();
     if (on == tree16_mode_ && on == tree_mode_ && tail_sink == tree_sink_) return;
     if (device_ >= 0) {
         const OnDevice on_device(device_);
@@ -3014,6 +3025,7 @@ bool Dflash2Drafter::capture_b2_b3(std::string& err) {
 
 bool Dflash2Drafter::draft_block_overlap_launch(int64_t s_start, const int32_t* prefix_toks, int n_prefix, std::string& err) {
     if (!bound_) { err = "dflash2: not bound"; return false; }
+    if (!plain_rows()) { err = "dflash2: this pack drafts one block at a time"; return false; }
     if (!context_wait(err)) return false;
     if (prefix_toks == nullptr || n_prefix < 1 || n_prefix > 5) {
         err = "dflash2: invalid overlap prefix";
@@ -3075,6 +3087,7 @@ bool Dflash2Drafter::draft_block_overlap_b2_b3(int64_t s2_start, const int32_t* 
                                                 int32_t* dd3, float* pp3, int& n3_out, std::string& err) {
     n2_out = 0;
     n3_out = 0;
+    if (!plain_rows()) { err = "dflash2: this pack drafts one block at a time"; return false; }
     if (prof_ || tree_mode_ || n_prefix2 < 2 || n_prefix2 > 5 || ndraft_ != kDrafts || ndraft_ < 2) {
         if (!draft_block_overlap(s2_start, pfx2, n_prefix2, dd2, pp2, n2_out, err)) return false;
         if (n2_out >= 2) {
@@ -3184,6 +3197,7 @@ bool Dflash2Drafter::draft_block_overlap(int64_t s_start, const int32_t* prefix_
 #else
     n_out = 0;
     if (!bound_) { err = "dflash2: not bound"; return false; }
+    if (!plain_rows()) { err = "dflash2: this pack drafts one block at a time"; return false; }
     if (!context_wait(err)) return false;
     if (prefix_toks == nullptr || n_prefix < 1 || n_prefix > 5) {
         err = "dflash2: invalid overlap prefix";
@@ -3786,6 +3800,7 @@ bool Dflash2Drafter::draft_block_eagle(int64_t s_start, const int32_t* prefix_to
     if (!has_eagle_proj_ || fn_save_ == nullptr || eagle_feat_ == nullptr || n_prefix < 1 || n_prefix > 4)
         return draft_block_overlap(s_start, prefix_toks, n_prefix, drafts, probs, n_out, err);
     n_out = 0;
+    if (!plain_rows()) { err = "dflash2: this pack drafts one block at a time"; return false; }
     if (!bound_) { err = "dflash2: not bound"; return false; }
     if (!context_wait(err)) return false;
     const OnDevice on_device(device_);
@@ -3989,6 +4004,7 @@ bool Dflash2Drafter::draft_block_2branch(int64_t s0, const int32_t* pfx0, int64_
                                          strata::spec::TreePlan16& out0, strata::spec::TreePlan16& out1, std::string& err,
                                          bool refresh_sparse_kv, bool use_eagle, int src_row0, int n_draft_kv) {
     out0 = {}; out1 = {};
+    if (!plain_rows()) { err = "dflash2: this pack drafts one block at a time"; return false; }
     if (!bound_ || fn_2br_ == nullptr || !r9700_q4_draft_active()) { err = "dflash2: 2br not enabled"; return false; }
     if (!context_wait(err)) return false;
     if (pfx0 == nullptr || pfx1 == nullptr || n_prefix < 1 || n_prefix > 4) { err = "dflash2: invalid 2br prefix"; return false; }
@@ -4227,7 +4243,7 @@ bool Dflash2Drafter::can_draft_slots(const BatchSlotItem* items, int n_items) co
         const Dflash2Drafter* s = items[i].slot;
         if (s == nullptr || !s->bound_ || s->device_ != device_ || s->ring_bf16_ != ring_bf16_ ||
             s->L_ != L_ || s->N_ != N_ || s->NH_ != NH_ || s->NKV_ != NKV_ || s->HD_ != HD_ ||
-            s->I_ != I_ || s->tree_mode_ || s->sparse_kv_on_ || s->split_head_ || items[i].n_new < 1 ||
+            s->I_ != I_ || !s->plain_rows() || s->tree_mode_ || s->sparse_kv_on_ || s->split_head_ || items[i].n_new < 1 ||
             items[i].out_drafts == nullptr) {
             return false;
         }

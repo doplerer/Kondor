@@ -1745,7 +1745,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         // If the prompt ends with trailing [THINK] (34) / [/THINK] (35) tokens (e.g. reasoning_effort=none),
         // split right before them so we save a checkpoint at [/INST]: multi-turn follow-ups omit the empty
         // thinking block on historical turns and would otherwise miss the end-of-prompt checkpoint by 1-2 tokens.
-        int pre_tail = prefix_cache && !has_new_img_tokens
+        int pre_tail = prefix_cache
             ? ncx::prefill_thinking_boundary(ids.data(), n, reused) : -1;
         if (prefix_cache && !has_new_img_tokens && req_pin >= 16 && req_pin > reused && req_pin < n)
             pre_tail = (int)req_pin;  // #12268: one extra cut per prompt: the client's comes first

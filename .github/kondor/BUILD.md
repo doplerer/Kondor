@@ -36,6 +36,7 @@ These parts are off unless you set them as environment variables. The values are
 | `NCX_COPY_WINDOW` | 256 | Tokens copied at once, at most |
 | `NCX_WDDM_GUARD` | 1 | Keeps the margin of video memory |
 | `NCX_CPU_EXPERTS` | 8 | Processor threads for experts |
+| `NCX_CPU_SHORT_T` | 2048 | New messages of up to this many tokens share the missing experts between processor and card |
 | `NCX_CPU_MAX_PINNED` | 2 | Experts per layer computed on the processor instead of copied |
 | `NCX_CPU_MAX_PAGEABLE` | 4 | The same, for those read from the SSD |
 | `NCX_MTP_HOT_EXPERTS` | 512 | Keeps the whole drafter on the card |

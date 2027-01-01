@@ -16,6 +16,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| With a new message of 130 to 2,048 tokens, such as a file or the output of a command, the answer waited for experts to reach the card | The processor computes part of them meanwhile | first word, 1,000 tokens: 447 → **327 ms** | Strata (the sharing), doplerer | next version |
 | A long prompt was read below what the card can do | Fast kernels for these model files | 2,899 → **4,550–4,950 tok/s** with 128,000 tokens | Makdok, mlg583 | 1.0.0 |
 | Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** with 383,000 tokens | doplerer | 1.0.0 |
 

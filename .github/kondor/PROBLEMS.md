@@ -48,6 +48,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Without thinking, each new message in a chat with pictures read its last part again, up to 4,096 tokens | Goes on from the end of the last message | 0.47 → **0.22 s** for a short answer, 25,000 tokens | Burntgogi, doplerer | next version |
 | The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** | Niko1221, doplerer | 1.0.0 |
 
 ## Already in Strata

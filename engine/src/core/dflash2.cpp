@@ -1389,8 +1389,14 @@ bool Dflash2Drafter::record_context(const float* taps, int n, cudaStream_t cs, s
             } else
 #endif
             {
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_SYCL)
+                // by a kernel: a cudaMemcpyAsync waits for the copies an engine has under way on other streams (4 ms behind 160 MB of experts, RTX 3090 on Windows)
+                kernels::copy_i32_from_mapped((int32_t*) h_logq_, (const int32_t*) xqc_, (int64_t) n * N_ / 4, cs);
+                kernels::copy_i32_from_mapped((int32_t*) h_logd_, (const int32_t*) xdc_, (int64_t) n * (N_ / 32), cs);
+#else
                 cudaMemcpyAsync(h_logq_, xqc_, (size_t) n * N_, cudaMemcpyDeviceToHost, cs);
                 cudaMemcpyAsync(h_logd_, xdc_, (size_t) n * (N_ / 32) * 4, cudaMemcpyDeviceToHost, cs);
+#endif
             }
         }
         const bool kv_ok = record_kv(n, cs, xqc_, xdc_, pos, err, ep);

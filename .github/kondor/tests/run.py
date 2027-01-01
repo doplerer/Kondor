@@ -1,16 +1,17 @@
 """Compares engines that run the same model: does one of them answer worse, remember worse, or run slower?
 
   python run.py quick --engine strata=FOLDER --engine kondor=FOLDER    after every change
-  python run.py full  --engine strata=FOLDER --engine kondor=FOLDER    before a release: also a text of 120,000 tokens, and two passes, the second one in reverse order
+  python run.py full  --engine strata=FOLDER --engine kondor=FOLDER    before a release: also a text of 120,000 tokens, the facts of three texts and not of one, and two passes, the second one in reverse order
 
 The first engine is the one the others are compared with: the official Strata.
 
 FOLDER holds strata-nemochonk.exe and its libraries. A name that begins with "kondor" gets the settings of kondor.py; any other name, those of Strata for the same PC.
 --model FILE.gguf      the first time; its drafter and its picture reader are looked for beside it
 --only fidelity,facts  some of the tests: fidelity, facts, works, speed
+--resume FOLDER        goes on with a test that was stopped, with the same words as the first time
 README.md explains each test and its limits. Nothing else may use the card while it runs.
 """
-import argparse, base64, ctypes, gzip, hashlib, json, math, os, re, socket, subprocess, sys, threading, time, urllib.request
+import argparse, base64, ctypes, gzip, hashlib, json, math, os, random, re, socket, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
 try:
@@ -26,7 +27,6 @@ import kondor
 WORK = kondor.HOME / "tests"
 EXE = kondor.ENGINE
 READ, WRITE, LONG = ("text-2000", "text-6000", "text-20000", "answer"), ("text-2000", "answer"), ("text-120000",)
-BLOCKS = (1536, 1024)  # tokens: the facts are also read in blocks of these sizes
 KL_MAX, SAME_MIN = 0.02, 94.0  # limits of antchonk: two right engines give 0.002 to 0.010, and the same first choice for 96 to 99 %
 POSITION = np.dtype([("lse", "<f4"), ("ids", "<i4", 64), ("logits", "<f4", 64), ("other", "<f4", 64)])  # what the engine writes for each position
 TESTS = ("fidelity", "facts", "works", "speed")
@@ -43,7 +43,6 @@ class Setup:
         if not self.exe.is_file():
             raise SystemExit(f"{self.exe} does not exist")
         self.kondor = name.lower().startswith("kondor")
-        self.block = None  # the engine chooses
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("NCX_", "STRATA_"))}
         self.env = {**clean, **(kondor.SETTINGS if self.kondor else {"NCX_PAGEABLE_RAM_GIB": "2", "STRATA_IDLE_WARMUP": "0"})}
         self.version = subprocess.run([str(self.exe), "--version"], capture_output=True, text=True, env=self.env).stdout.strip().splitlines()[0]
@@ -53,7 +52,7 @@ class Setup:
         """The same for both, except the RAM for experts: Strata needs more besides it, and with 13 GB less than 1 GB of the 32 stayed free."""
         model, drafter, reader = map(str, self.files)
         return ["--model", model, "--dmtp5", drafter, "--ctx", str(context), "--kv", "q8_0", "--kv-resident", "0", "--vram-reserve-mib", "1792", "--ram-gib", "13" if self.kondor else "9.5",
-                *(["--vision", reader, "--vision-mode", "gpu"] if pictures else []), *(["--tmax", str(self.block)] if self.block else [])]
+                *(["--vision", reader, "--vision-mode", "gpu"] if pictures else [])]
 
 
 class Engine:
@@ -186,24 +185,68 @@ def distances(texts, one, other, names):
     return tuple(map(np.concatenate, (kl, loss, same)))
 
 
-def facts(engine, texts):
-    """7,063 villages in one text of 128,000 tokens. For 200 of them: where does each one take its wheat, and how many houses has that other village? Both answers are far apart in the text."""
+def villages(encode, number):
+    """7,063 villages in one text of 128,000 tokens. For 200 of them: where does each one take its wheat, and how many houses has that other village? Both answers are far apart in the text.
+    The right answer comes after the question. Returns the tokens, where the answer begins, and the places of the two parts of each fact. Text 0 is the one of texts.json.gz."""
+    luck, names = random.Random(42 + number), list(range(1000, 8063))
+    luck.shuffle(names)
+    houses, other = {k: luck.randint(100, 999) for k in names}, names[:]
+    luck.shuffle(other)
+    mill = dict(zip(names, other))
+    asked = [names[i] for i in range(len(names) // 400, len(names), len(names) // 200)][:200]
+    luck.shuffle(asked)
+    ids = encode('<s>[MODEL_SETTINGS]{"reasoning_effort": "none"}[/MODEL_SETTINGS][INST]' + "".join(f"Village {k} has {houses[k]} houses and takes its wheat to village {mill[k]}. " for k in names)
+                 + "\n\nFor each of these villages, write the village where it takes its wheat and how many houses that other village has, one per line, as `village: other village: houses`. Villages: "
+                 + ", ".join(map(str, asked)) + ".[/INST][THINK][/THINK]")
+    begins, places = len(ids), []
+    for k in asked:
+        parts = []
+        for piece in (f"{k}:", f" {mill[k]}", ":", f" {houses[mill[k]]}", "\n"):
+            new = encode(piece)
+            parts.append(range(len(ids), len(ids) + len(new)))
+            ids = ids + new
+        places.append((parts[1], parts[3]))
+    return ids, begins, places
+
+
+def facts(setup, encode, texts, out, count):
+    """Does it remember the facts? The engine reads the text with the right answer already written, and says how likely it found each word of it.
+    So no luck is involved, and one slip does not spoil the facts that follow, as when the engine writes its own answer."""
+    free_card()
+    folder = out / f"{setup.name}-facts"
+    folder.mkdir(parents=True, exist_ok=True)
+    made = [villages(encode, n) for n in range(count)]
+    if made[0][0][:made[0][1]] != texts["facts"]["ids"]:
+        raise SystemExit("the text of the facts is not the one of texts.json.gz: another tokenizer?")
+    prompts = folder / "prompts.json"
+    prompts.write_text(json.dumps([{"id": f"facts-{n}", "ids": m[0]} for n, m in enumerate(made)]), "utf8")
+    with open(folder / "engine.log", "w") as log:
+        code = subprocess.run([str(setup.exe), "golden", *setup.options(140000), "--prompts", str(prompts), "--out", str(folder)], env=setup.env, stdout=log, stderr=log, stdin=subprocess.DEVNULL).returncode
+    right, nats = [], []
+    for n, (ids, _, places) in enumerate(made):
+        file = folder / f"facts-{n}.bin"
+        if code or not file.is_file():
+            raise SystemExit(f"{setup.name} did not finish the facts test (code {code}): see {folder}")
+        x = np.fromfile(file, POSITION, offset=4)
+        for fact in places:
+            lost, known = 0.0, True
+            for p in (p for part in fact for p in part):
+                row = x[p - 1]  # what it expected at p
+                here = np.where(row["ids"] == ids[p])[0]
+                lost += float(row["lse"]) - float(row["logits"][here[0]] if len(here) else row["logits"].min())
+                known &= int(row["ids"][row["logits"].argmax()]) == ids[p]
+            right.append(int(known))
+            nats.append(round(lost, 5))
+        file.unlink()  # 100 MB
+    return {"known": right, "nats": nats}
+
+
+def own_answer(engine, texts):
+    """The same question, but the engine writes the answer. It says how fast it reads and writes; the facts it gets right are only a hint, because one slip changes several."""
     t = texts["facts"]
     out, first, rest = engine.ask(t["ids"], 4000)
     said = dict(re.findall(r"(\d{4}): (\d{4}: \d+)", TEXT(out)))
     return {"right": [int(said.get(k) == v) for k, v in t["answers"].items()], "answered": sum(k in said for k in t["answers"]), "read_tok_s": len(t["ids"]) / first, "write_after_tok_s": (len(out) - 1) / rest}
-
-
-def facts_in_blocks(setup, texts, out, size):
-    """The same facts, read in smaller blocks. An engine that repeats itself exactly gives one sample however many times it is asked, and one slip in its long answer changes several facts.
-    Heretic, 31 December 2026: Strata found 175 and 175 and Kondor 168 and 169, but over three sizes of block 86.2 % and 86.1 %."""
-    free_card()
-    env, setup.env, setup.block = setup.env, {**setup.env, "NCX_PP_CHUNK": "0"}, size  # without the 0, the engine takes larger blocks by itself
-    try:
-        with Engine(setup, out / f"{setup.name}-blocks-{size}.log") as e:
-            return facts(e, texts)["right"]
-    finally:
-        setup.env, setup.block = env, None
 
 
 def rewrites(engine, texts):
@@ -247,7 +290,7 @@ def direct(setup, texts, out, wanted, turn):
         if "speed" in wanted or "works" in wanted:
             r.update(rewrites(e, texts))
         if "facts" in wanted or "speed" in wanted:
-            r.update(facts(e, texts))
+            r.update(own_answer(e, texts))
         r["free_ram_gib"] = e.low / 2**30
     return r
 
@@ -373,15 +416,13 @@ def report(results, texts, out, wanted):
             row(f"Fidelity, {title}: distance to {base} (KL)", distance)
     runs = {n: results[n]["runs"] for n in names}
     if "facts" in wanted:
-        right = {n: np.mean([r["right"] for r in runs[n]], 0) for n in names}
-        blocks = all(results[n].get("blocks") for n in names)
-        verdicts = lambda x: [word(*between(x[n] - x[base]), 0.0) for n in others]
-        row(f"Facts found in 128,000 tokens, of {len(right[base])}", [" and ".join(str(sum(r["right"])) for r in runs[n]) for n in names], [] if blocks else verdicts(right))
-        if blocks:
-            for size in results[base]["blocks"]:
-                row(f"The same, read in blocks of {int(size):,} tokens", [str(sum(results[n]["blocks"][size])) for n in names])
-            right = {n: np.mean([right[n], *results[n]["blocks"].values()], 0) for n in names}
-            row("Facts found, average of the three", [f"{100 * right[n].mean():.1f} %" for n in names], verdicts(right))
+        known, nats = ({n: np.array(results[n]["facts"][k]) for n in names} for k in ("known", "nats"))
+        x = {n: between(nats[base] - nats[n]) for n in others}
+        for n in others:
+            numbers[n]["facts"]["worse_by_nats"], numbers[n]["facts"]["interval"] = float((nats[n] - nats[base]).mean()), [-x[n][1], -x[n][0]]
+        row(f"Facts known in 128,000 tokens, of {len(known[base])}", [str(known[n].sum()) for n in names], [word(*x[n], 0.0) for n in others])
+        row("The same: how badly it guessed each one, nats", [f"{nats[n].mean():.3f}" for n in names])
+        row(f"Facts right in its own answer, of {len(runs[base][0]['right'])}", [" and ".join(str(sum(r["right"])) for r in runs[n]) for n in names])
     if "works" in wanted:
         for k, title in (("picture", "Reads a picture"), ("tool", "Calls a tool"), ("goes_on", "Goes on with its answer"), ("avx2", "Answers on a processor without AVX-512")):
             row(title, ["yes" if results[n]["works"][k] else "**NO**" for n in names])
@@ -395,7 +436,9 @@ def report(results, texts, out, wanted):
     if any(runs.values()):
         row("RAM left free, at the least", [f"{min(r['free_ram_gib'] for r in runs[n]):.1f} GB" for n in names])
     table = "\n".join(lines)
-    (out / "result.json").write_text(json.dumps({"date": time.strftime("%Y-%m-%d"), "texts": hashlib.sha256((HERE / "texts.json.gz").read_bytes()).hexdigest()[:16], "engines": numbers}, indent=1), "utf8")
+    text = json.dumps({"date": time.strftime("%Y-%m-%d"), "texts": hashlib.sha256((HERE / "texts.json.gz").read_bytes()).hexdigest()[:16], "engines": numbers}, indent=1)
+    text = re.sub(r"\[[^\[\]{}]*\]", lambda m: re.sub(r"\s+", " ", m[0]), text)  # each list in one line
+    (out / "result.json").write_text(text, "utf8")
     (out / "result.md").write_text(table + "\n", "utf8")
     say("\n" + table + f"\n\n{out}")
 
@@ -416,6 +459,7 @@ def main():
     a.add_argument("--model", type=Path)
     a.add_argument("--tokenizer", type=Path, help="folder with vocab.json (default: the one of Kondor)")
     a.add_argument("--only", default=",".join(TESTS))
+    a.add_argument("--resume", type=Path, metavar="FOLDER")
     o = a.parse_args()
     wanted = [x for x in o.only.split(",") if x]
     if set(wanted) - set(TESTS):
@@ -429,29 +473,42 @@ def main():
         a.error("give the engines: --engine strata=FOLDER --engine kondor=FOLDER")
     tokenizer = o.tokenizer or kondor.words()
     TEXT = vocabulary(tokenizer)
+    sys.path[:0] = [str(kondor.TERMINAL), str(kondor.TERMINAL / "tools")]
+    import nemochonk_tokenizer
+    words = nemochonk_tokenizer.load_dir(str(tokenizer))
+    encode = lambda text: words.encode(text, parse_special=True)
     setups = [Setup(*x.split("=", 1), files) for x in o.engine]
-    out = WORK / time.strftime("%Y-%m-%d_%H%M%S")
-    out.mkdir(parents=True)
-    results, began = {s.name: {"version": s.version, "sha256": s.sha, "runs": []} for s in setups}, time.time()
+    out = o.resume.resolve() if o.resume else WORK / time.strftime("%Y-%m-%d_%H%M%S")
+    out.mkdir(parents=True, exist_ok=bool(o.resume))
+    raw, began = out / "raw.json", time.time()
+    results = json.loads(raw.read_text("utf8")) if raw.is_file() else {s.name: {"version": s.version, "sha256": s.sha, "runs": []} for s in setups}
+    if [(s.name, s.sha) for s in setups] != [(n, r["sha256"]) for n, r in results.items()]:
+        raise SystemExit(f"{out} is the test of other engines")
+
+    def step(s, name, work):
+        """Each part is saved when it ends, so that a test that is stopped can go on."""
+        if name not in results[s.name]:
+            results[s.name][name] = work()
+            raw.write_text(json.dumps(results), "utf8")
+            say(f"{s.name}: {name}  ({time.time() - began:.0f} s)")
+
     for s in setups:
         say(f"{s.name}: {s.version} ({s.sha})")
         if "fidelity" in wanted:
-            results[s.name]["fidelity"] = fidelity(s, texts, out, o.what == "full", s is setups[0])
+            step(s, "fidelity", lambda: fidelity(s, texts, out, o.what == "full", s is setups[0]))
+        if "facts" in wanted:
+            step(s, "facts", lambda: facts(s, encode, texts, out, 3 if o.what == "full" else 1))
         if "works" in wanted:
-            results[s.name]["works"] = {**works(s, out, tokenizer), "avx2": old_processor(s, texts, out)}
-        say(f"  {time.time() - began:.0f} s")
+            step(s, "works", lambda: {**works(s, out, tokenizer), "avx2": old_processor(s, texts, out)})
     if set(wanted) - {"fidelity"}:
+        done = sum(len(r["runs"]) for r in results.values())
         for turn, s in enumerate(setups + (setups[::-1] if o.what == "full" else [])):
+            if turn < done:
+                continue
             r = direct(s, texts, out, wanted, turn)
             results[s.name]["runs"].append(r)
-            (out / "raw.json").write_text(json.dumps(results), "utf8")
+            raw.write_text(json.dumps(results), "utf8")
             say(f"{s.name}: " + ", ".join(f"{k} {sum(v) if k == 'right' else v if isinstance(v, (list, int)) else round(v, 1)}" for k, v in r.items()) + f"  ({time.time() - began:.0f} s)")
-    if "facts" in wanted and o.what == "full":
-        for size in BLOCKS:
-            for s in setups:
-                results[s.name].setdefault("blocks", {})[str(size)] = r = facts_in_blocks(s, texts, out, size)
-                (out / "raw.json").write_text(json.dumps(results), "utf8")
-                say(f"{s.name}: {sum(r)} facts in blocks of {size}  ({time.time() - began:.0f} s)")
     report(results, texts, out, wanted)
 
 

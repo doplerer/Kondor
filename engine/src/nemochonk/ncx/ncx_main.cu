@@ -63,7 +63,7 @@
 #define NCX_VERSION "0.2.35-ncx"
 #endif
 // Kondor's own version. NCX_VERSION stays Strata's: it is part of the key of the saved conversations.
-#define KONDOR_VERSION "1.3.0"
+#define KONDOR_VERSION "1.3.1"
 
 #include <algorithm>
 #include <atomic>

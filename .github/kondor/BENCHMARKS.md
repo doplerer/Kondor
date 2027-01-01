@@ -8,7 +8,7 @@ Kondor against the Strata of its day, on the same PC and with the same model. Th
 
 What was measured before is in [Earlier versions](#earlier-versions), and how, in [How it is measured](#how-it-is-measured). If Strata wins somewhere, it is here too.
 
-**Now: Kondor 1.3.0, Strata 0.2.48, 1 January 2027.**
+**Now: Kondor 1.3.1, Strata 0.2.49, 1 January 2027.**
 
 ## The models
 
@@ -20,45 +20,45 @@ What was measured before is in [Earlier versions](#earlier-versions), and how, i
 ## 1. Is it faster?
 
 <table>
-<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.2.1</th><th align="right">Kondor 1.3.0</th><th align="right">1.3.0 against Strata</th></tr>
-<tr><th align="left" rowspan="7">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,002 tok/s</td><td align="right">5,089 tok/s</td><td align="right"><b>5,086 tok/s</b></td><td align="right">1.7×</td></tr>
-<tr><td><b>Write</b></td><td align="right">75 tok/s</td><td align="right">196 tok/s</td><td align="right"><b>238 tok/s</b></td><td align="right">3.2×</td></tr>
-<tr><td><b>Write</b>, temperature 1</td><td align="right">74 tok/s</td><td align="right">199 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
-<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>213 tok/s</b></td><td align="right">3.1×</td></tr>
-<tr><td><b>Rewrite</b> two files with one change</td><td align="right">132 tok/s</td><td align="right">758 tok/s</td><td align="right"><b>803 tok/s</b></td><td align="right">6.1×</td></tr>
-<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,829 J</td><td align="right">1,772 J</td><td align="right"><b>1,495 J</b></td><td align="right">61 % less</td></tr>
-<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.1 GB</td><td align="right">9.5 GB</td><td align="right"><b>9.5 GB</b></td><td align="right"></td></tr>
-<tr><th align="left" rowspan="7">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,961 tok/s</td><td align="right">5,044 tok/s</td><td align="right"><b>5,017 tok/s</b></td><td align="right">1.7×</td></tr>
-<tr><td><b>Write</b></td><td align="right">71 tok/s</td><td align="right">184 tok/s</td><td align="right"><b>224 tok/s</b></td><td align="right">3.2×</td></tr>
-<tr><td><b>Write</b>, temperature 1</td><td align="right">73 tok/s</td><td align="right">189 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
-<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">67 tok/s</td><td align="right">180 tok/s</td><td align="right"><b>209 tok/s</b></td><td align="right">3.1×</td></tr>
-<tr><td><b>Rewrite</b> two files with one change</td><td align="right">129 tok/s</td><td align="right">695 tok/s</td><td align="right"><b>744 tok/s</b></td><td align="right">5.8×</td></tr>
-<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,891 J</td><td align="right">1,888 J</td><td align="right"><b>1,598 J</b></td><td align="right">59 % less</td></tr>
-<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.2 GB</td><td align="right">9.5 GB</td><td align="right"><b>9.6 GB</b></td><td align="right"></td></tr>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.49</th><th align="right">Kondor 1.3.0</th><th align="right">Kondor 1.3.1</th><th align="right">1.3.1 against Strata</th></tr>
+<tr><th align="left" rowspan="7">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,019 tok/s</td><td align="right">5,088 tok/s</td><td align="right"><b>5,094 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">74 tok/s</td><td align="right">241 tok/s</td><td align="right"><b>242 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">76 tok/s</td><td align="right">240 tok/s</td><td align="right"><b>250 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">69 tok/s</td><td align="right">214 tok/s</td><td align="right"><b>215 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">138 tok/s</td><td align="right">800 tok/s</td><td align="right"><b>805 tok/s</b></td><td align="right">5.8×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,827 J</td><td align="right">1,486 J</td><td align="right"><b>1,468 J</b></td><td align="right">62 % less</td></tr>
+<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.1 GB</td><td align="right">9.4 GB</td><td align="right"><b>9.1 GB</b></td><td align="right"></td></tr>
+<tr><th align="left" rowspan="7">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,017 tok/s</td><td align="right">5,073 tok/s</td><td align="right"><b>5,078 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">73 tok/s</td><td align="right">233 tok/s</td><td align="right"><b>240 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">74 tok/s</td><td align="right">237 tok/s</td><td align="right"><b>237 tok/s</b></td><td align="right">3.2×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">212 tok/s</td><td align="right"><b>213 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">135 tok/s</td><td align="right">793 tok/s</td><td align="right"><b>792 tok/s</b></td><td align="right">5.9×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,824 J</td><td align="right">1,527 J</td><td align="right"><b>1,477 J</b></td><td align="right">61 % less</td></tr>
+<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.0 GB</td><td align="right">9.6 GB</td><td align="right"><b>9.5 GB</b></td><td align="right"></td></tr>
 </table>
 
-Average of two passes. Kondor 1.3.0 writes 16 to 29 % faster than 1.2.1, with the new drafter. Reading does not change.
+Average of two passes. Kondor 1.3.1 brings Kondor to Strata 0.2.49 and is as fast as 1.3.0: what differs is within what two passes of the same engine do. It was measured when it still said 1.3.0; only that number changed afterwards.
 
 ## 2. Does it answer the same?
 
-An engine must not change what the model thinks. **Kondor 1.3.0 does not:** it is as far from Strata as Strata is from itself.
+An engine must not change what the model thinks. **Kondor 1.3.1 does not:** it is as far from Strata as Strata is from itself.
 
 <table>
-<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.2.1</th><th align="right">Kondor 1.3.0</th><th align="right"></th></tr>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.49</th><th align="right">Kondor 1.3.0</th><th align="right">Kondor 1.3.1</th><th align="right"></th></tr>
 <tr><th align="left" rowspan="8">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Facts</b> known in 128,000 tokens, of 600</td><td align="right">525</td><td align="right">529</td><td align="right"><b>529</b></td><td align="right">same</td></tr>
 <tr><td>The same: how badly it guessed each one, in nats (less is better)</td><td align="right">0.516</td><td align="right">0.520</td><td align="right"><b>0.520</b></td><td align="right"></td></tr>
 <tr><td><b>Same next word</b> as Strata, reading up to 20,000 tokens</td><td align="right">97.6 % *</td><td align="right">97.1 %</td><td align="right"><b>97.1 %</b></td><td align="right">same</td></tr>
 <tr><td><b>Same next word</b> as Strata, reading 120,000 tokens</td><td align="right">97.9 % *</td><td align="right">97.4 %</td><td align="right"><b>97.4 %</b></td><td align="right">same</td></tr>
-<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.5 %</td><td align="right"><b>97.7 %</b></td><td align="right">same</td></tr>
-<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">178 and 178</td><td align="right">171 and 168</td><td align="right"><b>171 and 170</b></td><td align="right"></td></tr>
+<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.7 %</td><td align="right"><b>97.7 %</b></td><td align="right">same</td></tr>
+<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">178 and 178</td><td align="right">169 and 168</td><td align="right"><b>169 and 174</b></td><td align="right"></td></tr>
 <tr><td>A picture, a tool, a conversation that goes on, two files rewritten</td><td align="right">all right</td><td align="right">all right</td><td align="right"><b>all right</b></td><td align="right"></td></tr>
 <tr><td>Answers on a processor with AVX2 and without AVX-512</td><td align="right">yes</td><td align="right">yes</td><td align="right"><b>yes</b></td><td align="right"></td></tr>
 <tr><th align="left" rowspan="8">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Facts</b> known in 128,000 tokens, of 600</td><td align="right">524</td><td align="right">520</td><td align="right"><b>520</b></td><td align="right">same</td></tr>
 <tr><td>The same: how badly it guessed each one, in nats (less is better)</td><td align="right">0.554</td><td align="right">0.572</td><td align="right"><b>0.572</b></td><td align="right"></td></tr>
 <tr><td><b>Same next word</b> as Strata, reading up to 20,000 tokens</td><td align="right">97.5 % *</td><td align="right">97.5 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
 <tr><td><b>Same next word</b> as Strata, reading 120,000 tokens</td><td align="right">97.8 % *</td><td align="right">97.7 %</td><td align="right"><b>97.7 %</b></td><td align="right">same</td></tr>
-<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.4 %</td><td align="right"><b>97.6 %</b></td><td align="right">same</td></tr>
-<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">175 and 175</td><td align="right">177 and 177</td><td align="right"><b>177 and 176</b></td><td align="right"></td></tr>
+<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.6 %</td><td align="right"><b>97.6 %</b></td><td align="right">same</td></tr>
+<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">174 and 174</td><td align="right">176 and 176</td><td align="right"><b>174 and 174</b></td><td align="right"></td></tr>
 <tr><td>A picture, a tool, a conversation that goes on, two files rewritten</td><td align="right">all right</td><td align="right">all right</td><td align="right"><b>all right</b></td><td align="right"></td></tr>
 <tr><td>Answers on a processor with AVX2 and without AVX-512</td><td align="right">yes</td><td align="right">yes</td><td align="right"><b>yes</b></td><td align="right"></td></tr>
 </table>
@@ -90,6 +90,61 @@ Right answers in very hard public tests, with few questions of each (in KINA, th
 31 December 2026, with [EvalScope](https://github.com/modelscope/evalscope) 1.16.0, high reasoning effort, temperature 1 and `min_p` 0.005. –: Kondor 1.1.0 has not taken it. Later versions have taken none: they would not tell the engines apart.
 
 ## Earlier versions
+
+<details>
+<summary><b>Kondor 1.3.0 against Strata 0.2.48, 1 January 2027</b></summary>
+
+<br>
+
+**Speed**
+
+<table>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.2.1</th><th align="right">Kondor 1.3.0</th><th align="right">1.3.0 against Strata</th></tr>
+<tr><th align="left" rowspan="7">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,002 tok/s</td><td align="right">5,089 tok/s</td><td align="right"><b>5,086 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">75 tok/s</td><td align="right">196 tok/s</td><td align="right"><b>238 tok/s</b></td><td align="right">3.2×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">74 tok/s</td><td align="right">199 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>213 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">132 tok/s</td><td align="right">758 tok/s</td><td align="right"><b>803 tok/s</b></td><td align="right">6.1×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,829 J</td><td align="right">1,772 J</td><td align="right"><b>1,495 J</b></td><td align="right">61 % less</td></tr>
+<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.1 GB</td><td align="right">9.5 GB</td><td align="right"><b>9.5 GB</b></td><td align="right"></td></tr>
+<tr><th align="left" rowspan="7">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,961 tok/s</td><td align="right">5,044 tok/s</td><td align="right"><b>5,017 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">71 tok/s</td><td align="right">184 tok/s</td><td align="right"><b>224 tok/s</b></td><td align="right">3.2×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">73 tok/s</td><td align="right">189 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">67 tok/s</td><td align="right">180 tok/s</td><td align="right"><b>209 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">129 tok/s</td><td align="right">695 tok/s</td><td align="right"><b>744 tok/s</b></td><td align="right">5.8×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,891 J</td><td align="right">1,888 J</td><td align="right"><b>1,598 J</b></td><td align="right">59 % less</td></tr>
+<tr><td><b>RAM left free</b>, at the least</td><td align="right">5.2 GB</td><td align="right">9.5 GB</td><td align="right"><b>9.6 GB</b></td><td align="right"></td></tr>
+</table>
+
+Average of two passes. Kondor 1.3.0 writes 16 to 29 % faster than 1.2.1, with the new drafter. Reading does not change.
+
+**The same answers**
+
+<table>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.2.1</th><th align="right">Kondor 1.3.0</th><th align="right"></th></tr>
+<tr><th align="left" rowspan="8">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Facts</b> known in 128,000 tokens, of 600</td><td align="right">525</td><td align="right">529</td><td align="right"><b>529</b></td><td align="right">same</td></tr>
+<tr><td>The same: how badly it guessed each one, in nats (less is better)</td><td align="right">0.516</td><td align="right">0.520</td><td align="right"><b>0.520</b></td><td align="right"></td></tr>
+<tr><td><b>Same next word</b> as Strata, reading up to 20,000 tokens</td><td align="right">97.6 % *</td><td align="right">97.1 %</td><td align="right"><b>97.1 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, reading 120,000 tokens</td><td align="right">97.9 % *</td><td align="right">97.4 %</td><td align="right"><b>97.4 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.5 %</td><td align="right"><b>97.7 %</b></td><td align="right">same</td></tr>
+<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">178 and 178</td><td align="right">171 and 168</td><td align="right"><b>171 and 170</b></td><td align="right"></td></tr>
+<tr><td>A picture, a tool, a conversation that goes on, two files rewritten</td><td align="right">all right</td><td align="right">all right</td><td align="right"><b>all right</b></td><td align="right"></td></tr>
+<tr><td>Answers on a processor with AVX2 and without AVX-512</td><td align="right">yes</td><td align="right">yes</td><td align="right"><b>yes</b></td><td align="right"></td></tr>
+<tr><th align="left" rowspan="8">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Facts</b> known in 128,000 tokens, of 600</td><td align="right">524</td><td align="right">520</td><td align="right"><b>520</b></td><td align="right">same</td></tr>
+<tr><td>The same: how badly it guessed each one, in nats (less is better)</td><td align="right">0.554</td><td align="right">0.572</td><td align="right"><b>0.572</b></td><td align="right"></td></tr>
+<tr><td><b>Same next word</b> as Strata, reading up to 20,000 tokens</td><td align="right">97.5 % *</td><td align="right">97.5 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, reading 120,000 tokens</td><td align="right">97.8 % *</td><td align="right">97.7 %</td><td align="right"><b>97.7 %</b></td><td align="right">same</td></tr>
+<tr><td><b>Same next word</b> as Strata, writing</td><td align="right">–</td><td align="right">97.4 %</td><td align="right"><b>97.6 %</b></td><td align="right">same</td></tr>
+<tr><td>Facts right in its own answer, of 200, in two passes</td><td align="right">175 and 175</td><td align="right">177 and 177</td><td align="right"><b>177 and 176</b></td><td align="right"></td></tr>
+<tr><td>A picture, a tool, a conversation that goes on, two files rewritten</td><td align="right">all right</td><td align="right">all right</td><td align="right"><b>all right</b></td><td align="right"></td></tr>
+<tr><td>Answers on a processor with AVX2 and without AVX-512</td><td align="right">yes</td><td align="right">yes</td><td align="right"><b>yes</b></td><td align="right"></td></tr>
+</table>
+
+\* Strata against itself, reading in blocks of another size: what rounding alone changes.
+
+A drafter only proposes words. The model checks each one, so a better drafter changes the speed and not the answer.
+
+</details>
 
 <details>
 <summary><b>Kondor 1.2.0 against Strata 0.2.48, 1 January 2027</b></summary>

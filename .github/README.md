@@ -34,25 +34,25 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 
 ## Benchmarks
 
-**Kondor 1.2.1 and 1.3.0 against Strata 0.2.48, 1 January 2027.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day, always with [the same tests](kondor/tests/README.md). [All versions and models](kondor/BENCHMARKS.md).
+**Kondor 1.3.0 and 1.3.1 against Strata 0.2.49, 1 January 2027.** Strata moves fast, so each version of Kondor is measured again against the Strata of its day, always with [the same tests](kondor/tests/README.md). [All versions and models](kondor/BENCHMARKS.md).
 
 <table>
-<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.48</th><th align="right">Kondor 1.2.1</th><th align="right">Kondor 1.3.0</th><th align="right">1.3.0 against Strata</th></tr>
-<tr><th align="left" rowspan="9">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,002 tok/s</td><td align="right">5,089 tok/s</td><td align="right"><b>5,086 tok/s</b></td><td align="right">1.7×</td></tr>
-<tr><td><b>Write</b></td><td align="right">75 tok/s</td><td align="right">196 tok/s</td><td align="right"><b>238 tok/s</b></td><td align="right">3.2×</td></tr>
-<tr><td><b>Write</b>, temperature 1</td><td align="right">74 tok/s</td><td align="right">199 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
-<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">179 tok/s</td><td align="right"><b>213 tok/s</b></td><td align="right">3.1×</td></tr>
-<tr><td><b>Rewrite</b> two files with one change</td><td align="right">132 tok/s</td><td align="right">758 tok/s</td><td align="right"><b>803 tok/s</b></td><td align="right">6.1×</td></tr>
-<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,829 J</td><td align="right">1,772 J</td><td align="right"><b>1,495 J</b></td><td align="right">61 % less</td></tr>
+<tr><th align="left">Model</th><th align="left">Test</th><th align="right">Strata 0.2.49</th><th align="right">Kondor 1.3.0</th><th align="right">Kondor 1.3.1</th><th align="right">1.3.1 against Strata</th></tr>
+<tr><th align="left" rowspan="9">Mistral 5 Nano 95B<br><sub>official, by <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview">Mistral</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,019 tok/s</td><td align="right">5,088 tok/s</td><td align="right"><b>5,094 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">74 tok/s</td><td align="right">241 tok/s</td><td align="right"><b>242 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">76 tok/s</td><td align="right">240 tok/s</td><td align="right"><b>250 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">69 tok/s</td><td align="right">214 tok/s</td><td align="right"><b>215 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">138 tok/s</td><td align="right">800 tok/s</td><td align="right"><b>805 tok/s</b></td><td align="right">5.8×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,827 J</td><td align="right">1,486 J</td><td align="right"><b>1,468 J</b></td><td align="right">62 % less</td></tr>
 <tr><td><b>Quality:</b> facts known in 128,000 tokens, of 600</td><td align="right">525</td><td align="right">529</td><td align="right"><b>529</b></td><td align="right">same</td></tr>
 <tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.6 % *</td><td align="right">97.1 %</td><td align="right"><b>97.1 %</b></td><td align="right">same</td></tr>
 <tr><td><b>Exams:</b> four very hard public ones, right answers</td><td align="right">22 of 61 †</td><td align="right">–</td><td align="right">–</td><td align="right">too few questions<br>to tell</td></tr>
-<tr><th align="left" rowspan="9">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">2,961 tok/s</td><td align="right">5,044 tok/s</td><td align="right"><b>5,017 tok/s</b></td><td align="right">1.7×</td></tr>
-<tr><td><b>Write</b></td><td align="right">71 tok/s</td><td align="right">184 tok/s</td><td align="right"><b>224 tok/s</b></td><td align="right">3.2×</td></tr>
-<tr><td><b>Write</b>, temperature 1</td><td align="right">73 tok/s</td><td align="right">189 tok/s</td><td align="right"><b>243 tok/s</b></td><td align="right">3.3×</td></tr>
-<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">67 tok/s</td><td align="right">180 tok/s</td><td align="right"><b>209 tok/s</b></td><td align="right">3.1×</td></tr>
-<tr><td><b>Rewrite</b> two files with one change</td><td align="right">129 tok/s</td><td align="right">695 tok/s</td><td align="right"><b>744 tok/s</b></td><td align="right">5.8×</td></tr>
-<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,891 J</td><td align="right">1,888 J</td><td align="right"><b>1,598 J</b></td><td align="right">59 % less</td></tr>
+<tr><th align="left" rowspan="9">Mistral 5 Nano 95B Heretic<br><sub>uncensored, by <a href="https://huggingface.co/synthetic0x/NemoChonk-Nano-95B-A7B-Heretic">synthetic0x</a></sub></th><td><b>Read</b> 128,000 tokens</td><td align="right">3,017 tok/s</td><td align="right">5,073 tok/s</td><td align="right"><b>5,078 tok/s</b></td><td align="right">1.7×</td></tr>
+<tr><td><b>Write</b></td><td align="right">73 tok/s</td><td align="right">233 tok/s</td><td align="right"><b>240 tok/s</b></td><td align="right">3.3×</td></tr>
+<tr><td><b>Write</b>, temperature 1</td><td align="right">74 tok/s</td><td align="right">237 tok/s</td><td align="right"><b>237 tok/s</b></td><td align="right">3.2×</td></tr>
+<tr><td><b>Write</b> after 128,000 tokens</td><td align="right">68 tok/s</td><td align="right">212 tok/s</td><td align="right"><b>213 tok/s</b></td><td align="right">3.1×</td></tr>
+<tr><td><b>Rewrite</b> two files with one change</td><td align="right">135 tok/s</td><td align="right">793 tok/s</td><td align="right"><b>792 tok/s</b></td><td align="right">5.9×</td></tr>
+<tr><td><b>Energy</b> to write 1,000 tokens</td><td align="right">3,824 J</td><td align="right">1,527 J</td><td align="right"><b>1,477 J</b></td><td align="right">61 % less</td></tr>
 <tr><td><b>Quality:</b> facts known in 128,000 tokens, of 600</td><td align="right">524</td><td align="right">520</td><td align="right"><b>520</b></td><td align="right">same</td></tr>
 <tr><td><b>Quality:</b> same next word as Strata</td><td align="right">97.5 % *</td><td align="right">97.5 %</td><td align="right"><b>97.5 %</b></td><td align="right">same</td></tr>
 <tr><td><b>Exams:</b> four very hard public ones, right answers</td><td align="right">15 of 61 †</td><td align="right">–</td><td align="right">–</td><td align="right">too few questions<br>to tell</td></tr>
@@ -121,7 +121,7 @@ Strata is for everyone: many models, many cards, every system. Kondor does not r
 | Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) | [proposed](https://github.com/Niko1221/Strata/pull/11637) | 1.0.0 |
 | Faster solve when reading | ShualYearot | [`722d52d`](https://github.com/Niko1221/Strata/commit/722d52d2f) | [since 0.2.47](https://github.com/Niko1221/Strata/pull/11598) | 1.0.0 |
 | Margin of video memory on Windows | franktheglock, arianwen27 | [`3cf6cf3`](https://github.com/Niko1221/Strata/commit/3cf6cf36e) [`70e8ea2`](https://github.com/Niko1221/Strata/commit/70e8ea2bc) | [since 0.2.48](https://github.com/Niko1221/Strata/pull/12148) | 1.0.0 |
-| Keeping that margin when a long chat goes back | reported by VladFlorinIlie; doplerer | [`4a5aabd`](https://github.com/doplerer/kondor/commit/4a5aabd0f) | [13012](https://github.com/Niko1221/Strata/pull/13012), open | 1.2.1 |
+| Keeping that margin when a long chat goes back | reported by VladFlorinIlie; doplerer | [`4a5aabd`](https://github.com/doplerer/kondor/commit/4a5aabd0f) | [another fix, by Niko1221, since 0.2.49](https://github.com/Niko1221/Strata/issues/12868) | 1.2.1 |
 | Strata's picture reader on the card, made safe with one copy of each expert | doplerer | [`fcd7325`](https://github.com/doplerer/kondor/commit/fcd73252c) | goes with the exchange | 1.0.0 |
 | Fast reading of prompts with pictures | ibbobud | [`ab830e7`](https://github.com/Niko1221/Strata/commit/ab830e7f4) | [since 0.2.48](https://github.com/Niko1221/Strata/pull/11861) | 1.0.0 |
 | Full SSD speed on Windows | doplerer | [`adcdd33`](https://github.com/doplerer/kondor/commit/adcdd3388) [`fff0921`](https://github.com/doplerer/kondor/commit/fff092192) | [explained](https://github.com/Niko1221/Strata/pull/10871) | 1.0.0 |

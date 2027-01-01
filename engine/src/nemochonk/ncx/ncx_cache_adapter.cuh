@@ -15,6 +15,7 @@ class NcxCacheAdapter {
     bool restored_mtp = false;
     NcxStagingBuf staging;
     size_t restored_bytes = 0;
+    std::vector<NcxCkpt> resumed; // checkpoints up to the restored one, with their GDP blobs
     std::unique_ptr<Sessions> sessions;
 
     static const NcxCkpt* checkpoint(const NcxParkedConv& state, size_t length) {
@@ -48,6 +49,8 @@ public:
                     ImagesAtPos& imgs_at_pos) {
         size_t row = 0;
         for (const auto& l : e.L) if (l.mixer == 2) row += ncx_dsa_kv_layer_bytes(e, 1);
+        // Payload: DSA rows for every token, then one GDP blob per checkpoint.
+        const size_t gdp = ncx_expected_ckpt_bytes(e);
         Sessions::Callbacks cb;
         cb.slots = conv_cache_slots;
         cb.minimum_gain = 1; // NCX accepts any checkpoint longer than the live hit.
@@ -85,17 +88,25 @@ public:
             }
             return longest;
         };
-        cb.size = [&e, &live, &cks, row](View v) {
+        cb.size = [&e, &live, &cks, row, gdp](View v) {
             const auto& p = *v.state;
-            Sessions::Size size{row * v.ids->size(), 0,
-                {row, uint64_t(e.kv_type), uint64_t(p.saved_len), uint64_t(p.mtp_w)}};
+            const size_t rows = row * v.ids->size();
+            size_t count = p.ckpts.size(), metadata = 0;
             // Historical descriptors never consult the live checkpoint list.
             if (!p.saved_len) {
+                bool has_end = false;
+                for (const auto& c : cks) {
+                    if (!ncx_ckpt_parks(c, e.pos, live, p.imgs)) continue;
+                    ++count;
+                    has_end |= c.toks.size() == size_t(e.pos);
+                }
+                if (!has_end) ++count;
                 const auto images = p.imgs.capacity() * sizeof(NcxImgSig);
-                size.metadata = sizeof(NcxParkedConv) + images + (cks.size() + 1) * (sizeof(NcxCkpt) + images) +
-                                ncx_park_need_bytes(e, e.pos, live, p.imgs, cks) - size.payload;
+                metadata = sizeof(NcxParkedConv) + images + (cks.size() + 1) * (sizeof(NcxCkpt) + images) +
+                           ncx_park_need_bytes(e, e.pos, live, p.imgs, cks) - rows - gdp * count;
             }
-            return size;
+            return Sessions::Size{rows + gdp * count, metadata,
+                {row, uint64_t(e.kv_type), uint64_t(p.saved_len), uint64_t(p.mtp_w), uint64_t(gdp), uint64_t(count)}};
         };
         cb.capture = [this, &e, &live, &cks, &live_prompt_len](View v, uint8_t* kv) {
             auto& p = *v.state;
@@ -105,9 +116,19 @@ public:
             p.prompt_len = live_prompt_len > 0 && live_prompt_len <= p.saved_len ? live_prompt_len : p.saved_len;
             return true;
         };
-        cb.restore = [this, &e](View v, const uint8_t* kv) {
-            const auto* ck = checkpoint(*v.state, v.matched);
-            restored = ck && ncx_park_restore(e, *v.state, *ck, restored_bytes, restored_mtp, 0, true, &staging, kv);
+        cb.restore = [this, &e, row, gdp](View v, const uint8_t* kv) {
+            resumed.clear();
+            const uint8_t* blob = kv + row * v.ids->size();
+            for (const auto& c : v.state->ckpts) {
+                if (c.toks.size() <= v.matched) {
+                    resumed.push_back(c);
+                    resumed.back().blob.assign(blob, blob + gdp);
+                }
+                blob += gdp;
+            }
+            for (const auto& c : resumed)
+                if (c.toks.size() == v.matched)
+                    restored = ncx_park_restore(e, *v.state, c, restored_bytes, restored_mtp, 0, true, &staging, kv);
         };
         strata::core::SessionFileIdentity identity;
         identity.model = std::hash<std::string>{}(e.pack.path) ^ e.pack.size;
@@ -115,17 +136,16 @@ public:
         if (options.conversation_spill_persist) {
             identity.model = model_key;
             identity.config = strata::core::session_version_key(identity.config, NCX_VERSION);
-            identity.layout_family = 2;
-            const size_t gdp_bytes = ncx_expected_ckpt_bytes(e);
+            identity.layout_family = 3; // 2 kept the GDP blobs in the descriptor
             const auto ring = ncx_mtp_ring_bytes(e);
-            for (uint64_t v : {uint64_t(row), uint64_t(e.kv_type), uint64_t(gdp_bytes), uint64_t(ring),
+            for (uint64_t v : {uint64_t(row), uint64_t(e.kv_type), uint64_t(gdp), uint64_t(ring),
                                uint64_t(e.sm120_kv_planar), uint64_t(e.sm120_idx_on),
                                uint64_t(H), uint64_t(e.vision_loaded_gpu)})
                 identity.config = (identity.config ^ v) * 1099511628211ull;
-            cb.archive = [gdp_bytes, ring, limit=e.max_ctx, width=e.mtp.W_mtp](
+            cb.archive = [ring, limit=e.max_ctx, width=e.mtp.W_mtp](
                     strata::core::SessionArchive& ar, const Sessions::Tokens& ids,
                     std::shared_ptr<NcxParkedConv>& state) {
-                if (!gdp_bytes || ids.empty() || ids.size() > size_t(limit)) return false;
+                if (ids.empty() || ids.size() > size_t(limit)) return false;
                 if (ar.reading()) state = std::make_shared<NcxParkedConv>();
                 auto& p = *state;
                 if (!ar.number(p.saved_len) || p.saved_len != int(ids.size()) ||
@@ -152,7 +172,7 @@ public:
                 };
                 if (!images(p.imgs, p.toks)) return false;
                 uint64_t count = p.ckpts.size();
-                if (!ar.number(count) || !count || count > ar.left() / gdp_bytes) return false;
+                if (!ar.number(count) || !count || count > ar.left() / 12) return false;
                 if (ar.reading()) p.ckpts.resize(count);
                 bool end = false;
                 for (auto& c : p.ckpts) {
@@ -162,7 +182,7 @@ public:
                         (mtp && !p.mtp_w) || !ar.array(c.toks, len) ||
                         !std::equal(c.toks.begin(), c.toks.end(), ids.begin()) ||
                         !images(c.imgs, c.toks) || !ncx_imgs_match_live(c.imgs, p.imgs) ||
-                        !ar.array(c.blob, gdp_bytes) || !ar.array(c.hprev, mtp ? H : 0)) return false;
+                        !ar.array(c.hprev, mtp ? H : 0)) return false;
                     if (ar.reading()) c.mtp_ok = mtp;
                     end |= len == ids.size();
                 }
@@ -184,6 +204,8 @@ public:
         if (hit.selection) hit.state = hit.selection.state();
         return hit;
     }
+
+    std::vector<NcxCkpt> take_checkpoints() { return std::move(resumed); }
 
     bool restore(Hit& hit, size_t& bytes, bool& mtp_restored) {
         restored = false;

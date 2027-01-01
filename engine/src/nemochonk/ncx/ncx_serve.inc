@@ -367,6 +367,12 @@ static size_t ncx_mtp_ring_bytes(const Engine& e) {
     return (size_t)e.mtp.W_mtp * ((size_t)ATT_HD * 2 + 8);
 }
 
+// Checkpoints of the live conversation that a snapshot of its first `len` tokens keeps.
+static bool ncx_ckpt_parks(const NcxCkpt& c, int len, const std::vector<int>& live, const std::vector<NcxImgSig>& live_imgs) {
+    return c.toks.size() >= 16 && c.toks.size() <= (size_t)len &&
+           ncx_lcp(c.toks, live, c.toks.size()) == c.toks.size() && ncx_imgs_match_live(c.imgs, live_imgs);
+}
+
 static size_t ncx_park_need_bytes(const Engine& e, int len, const std::vector<int>& live, const std::vector<NcxImgSig>& live_imgs,
                                   const std::vector<NcxCkpt>& cks) {
     size_t n_dsa = 0;
@@ -375,8 +381,7 @@ static size_t ncx_park_need_bytes(const Engine& e, int len, const std::vector<in
     bool has_end = false;
     bool need_mtp = false;
     for (const auto& c : cks) {
-        if (c.toks.size() < 16 || c.toks.size() > (size_t)len) continue;
-        if (ncx_lcp(c.toks, live, c.toks.size()) < c.toks.size() || !ncx_imgs_match_live(c.imgs, live_imgs)) continue;
+        if (!ncx_ckpt_parks(c, len, live, live_imgs)) continue;
         bytes += c.blob.size() + c.hprev.size() * 2 + c.toks.size() * sizeof(int);
         if (c.toks.size() == (size_t)len) has_end = true;
         if (c.mtp_ok) need_mtp = true;
@@ -390,6 +395,7 @@ static size_t ncx_park_need_bytes(const Engine& e, int len, const std::vector<in
     return bytes;
 }
 
+// With `kv`, the caller provides the payload buffer: the DSA rows, then one GDP blob per checkpoint. The blobs then stay out of `p`.
 static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& live, const std::vector<NcxImgSig>& live_imgs,
                           std::vector<NcxCkpt>& cks, bool consume_cks = false, int len_override = -1, int slot = 0,
                           NcxStagingBuf* stg = nullptr, uint8_t* kv = nullptr) {
@@ -400,11 +406,26 @@ static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
     p.imgs = live_imgs;
     p.ckpts.clear();
     bool has_end = false;
+    size_t n_dsa = 0;
+    for (const auto& l : e.L) if (l.mixer == 2) ++n_dsa;
+    uint8_t* blobs = kv ? kv + n_dsa * ncx_dsa_kv_layer_bytes(e, len) : nullptr;
+    auto keep_blob = [&](const std::vector<uint8_t>& blob) {
+        std::memcpy(blobs, blob.data(), blob.size());
+        blobs += blob.size();
+    };
     for (auto& c : cks) {
-        if (c.toks.size() < 16 || c.toks.size() > (size_t)len) continue;
-        if (ncx_lcp(c.toks, p.toks, c.toks.size()) < c.toks.size() || !ncx_imgs_match_live(c.imgs, live_imgs)) continue;
+        if (!ncx_ckpt_parks(c, len, p.toks, live_imgs)) continue;
         if (c.toks.size() == (size_t)len) has_end = true;
-        if (consume_cks) p.ckpts.push_back(std::move(c));
+        if (blobs) {
+            NcxCkpt d;
+            d.toks = c.toks;
+            d.imgs = c.imgs;
+            d.used = c.used;
+            d.mtp_ok = c.mtp_ok;
+            d.hprev = c.hprev;
+            keep_blob(c.blob);
+            p.ckpts.push_back(std::move(d));
+        } else if (consume_cks) p.ckpts.push_back(std::move(c));
         else p.ckpts.push_back(c);
     }
     if (!has_end) {
@@ -412,10 +433,12 @@ static bool ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
         end_c.toks = p.toks;
         end_c.imgs = live_imgs;
         ncx_ckpt_save(e, end_c, slot);
+        if (blobs) {
+            keep_blob(end_c.blob);
+            std::vector<uint8_t>().swap(end_c.blob);
+        }
         p.ckpts.push_back(std::move(end_c));
     }
-    size_t n_dsa = 0;
-    for (const auto& l : e.L) if (l.mixer == 2) ++n_dsa;
     const bool use_planar = e.sm120_kv_planar;
     const size_t kv_rb = use_planar ? (size_t)ATT_HD : nc_kv_row_bytes(ATT_HD, e.kv_type);
     const size_t sc_rb = use_planar ? ((e.kv_type == NcKvType::FP8) ? sizeof(float) : (size_t)(ATT_HD / 32) * 2u) : 0u;
@@ -1523,6 +1546,13 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 }
             }
 #if __cplusplus >= 202002L
+            // A session keeps its GDP blobs in the payload, so the loop above skips its checkpoints.
+            if (sessions) for (auto& c : sessions->take_checkpoints()) {
+                if (!ncx_imgs_match_live(c.imgs, live_imgs)) continue;
+                if (!mtp_restored || c.hprev.size() != (size_t)H) { c.mtp_ok = false; c.hprev.clear(); }
+                c.used = ++clock;
+                cks.push_back(std::move(c));
+            }
             incoming = {};
 #endif
             while ((int)cks.size() > max_ckpts) {

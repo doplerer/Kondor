@@ -144,9 +144,10 @@ for example `--conversation-cache-mib 4096`. The slot count and minimum
 token count apply to RAM parking. A checkpoint wins when it matches
 more tokens than the live checkpoint and its pictures match.
 
-NCX stores DSA KV rows in the opaque payload. The descriptor keeps
-GDP recurrent checkpoints, token IDs, image signatures, previous hidden states
-and the MTP ring. The RAM/SSD policy stays in the shared cache.
+NCX stores DSA KV rows in the opaque payload, followed by the GDP data of each
+checkpoint. The descriptor keeps token IDs, image signatures, previous hidden
+states and the MTP ring. On restore, NCX loads the GDP data of the checkpoints
+up to the selected one. The RAM/SSD policy stays in the shared cache.
 An adapter reports each part it has copied through `View::copied`. For mapped
 files, Core then waits for the GPU and lets the OS reclaim the finished parts,
 64 MiB or more at a time.

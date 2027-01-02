@@ -285,7 +285,9 @@ public:
         return *this;
     }
 
-    bool open(const std::string& path, bool allow_direct = true) {
+    /// `keep_buffered` = false: once direct reads work, the handle that goes through the system file cache is closed.  Windows runs
+    /// the direct reads of a file one at a time while that cache holds it, and it does as long as such a handle is open.
+    bool open(const std::string& path, bool allow_direct = true, bool keep_buffered = true) {
         close();
         path_ = path;
 #ifdef _WIN32
@@ -325,6 +327,7 @@ public:
                 }
             }
         }
+        if (!keep_buffered && direct_ok_) { CloseHandle(h_buf_); h_buf_ = INVALID_HANDLE_VALUE; }
         return true;
 #else
         fd_buf_ = ::open(path.c_str(), O_RDONLY);
@@ -365,6 +368,7 @@ public:
             }
 #endif
         }
+        if (!keep_buffered && direct_ok_) { ::close(fd_buf_); fd_buf_ = -1; }
         return true;
 #endif
     }
@@ -383,9 +387,9 @@ public:
 
     bool is_open() const noexcept {
 #ifdef _WIN32
-        return h_buf_ != INVALID_HANDLE_VALUE;
+        return h_buf_ != INVALID_HANDLE_VALUE || h_direct_ != INVALID_HANDLE_VALUE;
 #else
-        return fd_buf_ >= 0;
+        return fd_buf_ >= 0 || fd_direct_ >= 0;
 #endif
     }
     bool direct_ok() const noexcept { return direct_ok_; }

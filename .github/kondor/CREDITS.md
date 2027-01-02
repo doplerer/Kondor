@@ -22,7 +22,7 @@ Many of these are open proposals to Strata, and they belong to their authors: di
 | One copy of each expert: the idea | Lokza | [`bf05f9f`](https://github.com/Niko1221/Strata/commit/bf05f9fb1) | [proposed](https://github.com/Niko1221/Strata/pull/10871) | 1.0.0 |
 | One copy of each expert: this version, with idle release | doplerer, with Lokza | [`7b92d22`](https://github.com/doplerer/kondor/commit/7b92d22e6) | [offered](https://github.com/Niko1221/Strata/pull/10871) | 1.0.0 |
 | Conversations on the SSD | ji-tz, beforetheflood, erkineren, TobbyTravel | [`d7e64cd`](https://github.com/Niko1221/Strata/commit/d7e64cd70) [`2df70e0`](https://github.com/Niko1221/Strata/commit/2df70e0af) [`8eac79e`](https://github.com/Niko1221/Strata/commit/8eac79e60) [`eed0232`](https://github.com/Niko1221/Strata/commit/eed02329c) | [proposed](https://github.com/Niko1221/Strata/pull/11616) | 1.0.0 |
-| Common start shared between agents | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | no | 1.0.0 |
+| Common start shared between agents | doplerer | [`d501781`](https://github.com/doplerer/kondor/commit/d50178180) | [proposed](https://github.com/Niko1221/Strata/pull/13135) | 1.0.0 |
 | Whole-row attention when reading | brandostrong | [`594dceb`](https://github.com/Niko1221/Strata/commit/594dceb54) | [since 0.2.48](https://github.com/Niko1221/Strata/pull/11038) | 1.0.0 |
 | Fast reading up to 524,288 tokens | doplerer | [`a4e3656`](https://github.com/doplerer/kondor/commit/a4e365661) | [in antchonk 0.3.1](https://github.com/Makdok/antchonk/pull/10) | 1.0.0 |
 | Copying up to 256 tokens at once | ShualYearot | [`a38f48f`](https://github.com/Niko1221/Strata/commit/a38f48f25) | [proposed](https://github.com/Niko1221/Strata/pull/11637) | 1.0.0 |

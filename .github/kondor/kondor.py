@@ -31,6 +31,7 @@ CUBLAS = ("https://files.pythonhosted.org/packages/f3/91/bda39230b7a4c102bb724c2
           401887280, "5f7a90456b1392db60e28719547ba6e00696bfa81304b6887cf287f9edf2c1d7")
 DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")
 NAME = "mistral-5-nano"
+NEEDS = 37  # GB that Windows has to promise: measured with the settings below
 ENGINE = "strata-nemochonk.exe"  # Strata's server knows the engine by this name
 # The settings of the benchmarks: a 24 GB card and 32 GB of RAM. An environment variable that is already set wins.
 SETTINGS = {
@@ -81,6 +82,42 @@ def check_pc():
         say(f"Note: this PC has {ram.total / 2**30:.0f} GB of RAM. Kondor is made for 32, and it will be slower.")
     elif ram.available < 15 * 2**30:
         say(f"Note: only {ram.available / 2**30:.0f} GB of RAM are free. Close the browser or the games if it is slow.")
+
+
+def promised_memory():
+    """The bytes Windows can still promise to programs: what is left of the RAM and the page files, and what those files may grow, counted as Strata does (platform/commit.hpp)."""
+    import ctypes, winreg
+    import psutil
+    numbers = (ctypes.c_ulonglong * 8)()  # MEMORYSTATUSEX: two 32-bit fields, then the total and free RAM, and the total and free promise
+    ctypes.cast(numbers, ctypes.POINTER(ctypes.c_ulong))[0] = ctypes.sizeof(numbers)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(numbers)
+    free = numbers[4]
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management") as key:
+        files = winreg.QueryValueEx(key, "PagingFiles")[0]
+    for line in files:  # "path [first MB, most MB]"; without sizes, or with 0 0, Windows manages it
+        path, *sizes = line.split(" ") if line.strip() else [""]
+        drive = (os.environ["SystemDrive"] if path.startswith("?") else path[:2]) + "\\"
+        if not os.path.isdir(drive):
+            continue
+        disk = psutil.disk_usage(drive)
+        now = next((x.stat().st_size for x in os.scandir(drive) if x.name.lower() == "pagefile.sys"), 0)
+        most = int(sizes[-1]) * 2**20 if sizes and int(sizes[-1]) else min(max(3 * numbers[1], 4 * 2**30), disk.total // 8)
+        free += min(max(most - now, 0), max(disk.free - disk.total // 10, 0))
+    return free
+
+
+def check_promised_memory():
+    """Kondor fills the card and 13 GB of RAM, and Windows counts both: 37 GB. Without that room the model may not open, or close later."""
+    try:
+        free = promised_memory() / 2**30
+    except (OSError, ValueError, IndexError):
+        return
+    if free < NEEDS:
+        import psutil
+        size = -(-(psutil.swap_memory().total / 2**30 + NEEDS - free + 2) // 4) * 4  # with 2 GB to spare, in steps of 4
+        say(f"Note: Windows can only promise {free:.0f} GB more of memory, and Kondor needs about {NEEDS}. It may not open, or close by itself.\n"
+            "  Close other programs, or make the page file larger: press Windows + R and open  SystemPropertiesPerformance  > Advanced > Virtual memory > Change.\n"
+            f"  There, choose Custom size, {size * 1024:.0f} MB in both boxes, press Set, and restart the PC. It takes that room on the disk.")
 
 
 def download(url, to, size, sha):
@@ -302,6 +339,7 @@ def main():
         add_to_opencode(port, context)
     saved["opencode"] = True  # asked once
     write(SAVED, saved)
+    check_promised_memory()
     say("\nLoading the model, about 20 seconds...")
     began = time.time()
     with open(logs / "server.log", "w", encoding="utf8") as log:

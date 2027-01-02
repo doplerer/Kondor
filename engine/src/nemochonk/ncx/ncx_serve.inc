@@ -1315,11 +1315,13 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 if (!more) break;
             }
 #endif
-            for (; e.xch.on && !e.xch_released() && (e.xch.idle_s > 0 || e.xch.floor_gib > 0);) {  // NCX_RAM_IDLE_S, NCX_RAM_FLOOR_GIB
-                const double left = e.xch.idle_s > 0 ? e.xch.idle_s - (now_s() - t_idle) : 5.0;
+            while (e.xch.on) {
+                const int idle = e.xch.store.release_after();  // NCX_RAM_IDLE_S
+                if (!idle && !(e.xch.floor_gib > 0 && e.xch.store.live_bytes() > 0)) break;
+                const double left = idle ? idle - (now_s() - t_idle) : 5.0;
                 if (q.cv.wait_for(lk, std::chrono::duration<double>(std::clamp(left, 0.05, 5.0)), ready)) break;
                 lk.unlock();
-                if (e.xch.idle_s > 0 && now_s() - t_idle >= e.xch.idle_s) e.xch_release(INT_MAX, "idle");
+                if (idle && now_s() - t_idle >= idle) e.xch_release(INT_MAX, "idle");
                 else if (e.xch.floor_gib > 0) e.xch_pressure();
                 lk.lock();
             }

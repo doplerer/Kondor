@@ -19,6 +19,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include "strata/io/direct_io_queue.hpp"
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -222,33 +223,6 @@ static uint32_t rd32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); retu
 static uint16_t rd16(const uint8_t* p) { uint16_t v; std::memcpy(&v, p, 2); return v; }
 
 #if defined(_WIN32)
-// Windows runs the reads of a synchronous handle one at a time, whatever the number of threads. win_raw is overlapped, so the
-// threads that load the experts read at the same time, and unbuffered, so the file does not fill the system cache. (After #10871.)
-struct RawReader {
-    static constexpr uint64_t CH = 4ull << 20;
-    HANDLE ev = ::CreateEventA(nullptr, TRUE, FALSE, nullptr);
-    uint8_t* buf = (uint8_t*)::VirtualAlloc(nullptr, (SIZE_T)(CH + 4096), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    ~RawReader() {
-        if (buf) ::VirtualFree(buf, 0, MEM_RELEASE);
-        if (ev) ::CloseHandle(ev);
-    }
-    // off, n and d are aligned to 4096
-    bool read(HANDLE h, uint8_t* d, uint64_t off, uint64_t n, uint64_t size) {
-        while (n > 0) {
-            OVERLAPPED ov = {};
-            ov.Offset = (DWORD)(off & 0xFFFFFFFFull);
-            ov.OffsetHigh = (DWORD)(off >> 32);
-            ov.hEvent = ev;
-            DWORD got = 0;
-            if (!::ReadFile(h, d, (DWORD)n, nullptr, &ov) && ::GetLastError() != ERROR_IO_PENDING) return false;
-            if (!::GetOverlappedResult(h, &ov, &got, TRUE) || got == 0) return false;
-            if (off + got >= size) return true;  // the last sector of the file
-            if (got % 4096 != 0) return false;
-            d += got; off += got; n -= got;
-        }
-        return true;
-    }
-};
 // P27 Windows parallel multi-handle reader: calling ReadFile concurrently on a single synchronous HANDLE
 // serializes inside the NT kernel file-object lock. Acquire an exclusive HANDLE per reader thread from
 // Pack::win_pool (opened with FILE_FLAG_SEQUENTIAL_SCAN) and return it on exit.
@@ -270,12 +244,17 @@ static bool win_read_buffered(HANDLE hf, uint8_t* d, uint64_t off, uint64_t n) {
 }
 static bool win_pread_handle(const Pack* p, WinHandleLease& lease, void* dst, uint64_t off, uint64_t n) {
     uint8_t* d = (uint8_t*)dst;
-    if (p->win_raw != nullptr && n > 0 && off + n <= p->size) {
-        static thread_local RawReader raw;
-        while (raw.buf && raw.ev && n > 0) {
-            const uint64_t lead = off % 4096, take = std::min<uint64_t>(n, RawReader::CH - lead), span = (lead + take + 4095) & ~4095ull;
-            if (!raw.read((HANDLE)p->win_raw, raw.buf, off - lead, span, p->size)) break;  // the cached path below reads the rest
-            std::memcpy(d, raw.buf + lead, (size_t)take);
+    if (p->direct && off + n <= p->size) {
+        constexpr uint64_t CH = 4ull << 20;
+        struct Buf {
+            uint8_t* p = (uint8_t*)strata::io::alloc_aligned(CH + strata::io::kPlaneSlack);
+            ~Buf() { strata::io::free_aligned(p, CH + strata::io::kPlaneSlack); }
+        };
+        static thread_local Buf buf;
+        while (buf.p && n > 0) {
+            const uint64_t take = std::min(n, CH);
+            if (!p->direct->pread_direct_aligned(buf.p, off, take)) break;  // the cached path below reads the rest
+            std::memcpy(d, buf.p + (off - strata::io::align_down(off)), (size_t)take);
             d += take; off += take; n -= take;
         }
     }
@@ -575,7 +554,7 @@ void Pack::release_sec1() {
 
 bool Pack::unmap() {
 #if defined(_WIN32)
-    if (!win_raw || !map) return false;
+    if (!direct || !map) return false;
     std::lock_guard<std::mutex> lk(win_pool_mu);
     for (void* h : win_pool) if (h) ::CloseHandle((HANDLE)h);
     win_pool.clear();
@@ -618,8 +597,7 @@ void Pack::close() {
     map = nullptr;
     if (win_map) ::CloseHandle((HANDLE)win_map);
     win_map = nullptr;
-    if (win_raw) ::CloseHandle((HANDLE)win_raw);
-    win_raw = nullptr;
+    direct.reset();
     if (win_file) ::CloseHandle((HANDLE)win_file);
     win_file = nullptr;
 #else
@@ -670,11 +648,10 @@ bool Pack::open(const std::string& p, std::string& err) {
     LARGE_INTEGER li;
     if (!::GetFileSizeEx(hf, &li)) { err = "stat failed"; return false; }
     size = (uint64_t)li.QuadPart;
-    const char* direct = std::getenv("NCX_DIRECT_READ");
-    if (!direct || std::atoi(direct) != 0) {
-        HANDLE hr = ::CreateFileA(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED, nullptr);
-        if (hr != INVALID_HANDLE_VALUE) win_raw = hr;
+    const char* dr = std::getenv("NCX_DIRECT_READ");
+    if (!dr || std::atoi(dr) != 0) {
+        auto f = std::make_shared<strata::io::DirectIoFile>();
+        if (f->open(p, true, false) && f->direct_ok()) direct = std::move(f);
     }
     HANDLE hm = ::CreateFileMappingA(hf, nullptr, PAGE_READONLY, 0, 0, nullptr);
     if (hm == nullptr) { err = "CreateFileMapping failed"; return false; }

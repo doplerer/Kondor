@@ -10,6 +10,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace strata::io { class DirectIoFile; }
+
 namespace ncx {
 
 // ---- tiny JSON value (enough for the manifest, Section 5 header and prompt files) ----
@@ -112,7 +114,7 @@ struct Pack {
     const uint8_t* map = nullptr;
     uint64_t size = 0;
     int fd = -1;
-    void* win_raw = nullptr;   // Windows: a second handle for concurrent reads that skip the system file cache
+    std::shared_ptr<strata::io::DirectIoFile> direct;  // Windows: reads that run at the same time and skip the system file cache
     void* win_file = nullptr;  // Windows: primary file HANDLE and mapping HANDLE (unused on POSIX)
     void* win_map = nullptr;
     mutable std::mutex win_pool_mu;         // P27: per-thread exclusive Windows read HANDLE pool

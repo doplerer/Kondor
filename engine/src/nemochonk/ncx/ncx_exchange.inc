@@ -9,32 +9,6 @@
 // NCX_RAM_FLOOR_GIB gives back a part when little RAM is free. The next request starts at once from the file while the blocks fill again in the background.
 // The file keeps every expert, so no path can lose one. A place or a slot touched in a step is never reused in that step.
 
-static uint8_t* xch_reserve(size_t n) {
-#if defined(_WIN32)
-    return (uint8_t*)::VirtualAlloc(nullptr, n, MEM_RESERVE, PAGE_READWRITE);
-#else
-    void* m = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    return m == MAP_FAILED ? nullptr : (uint8_t*)m;
-#endif
-}
-static bool xch_commit(uint8_t* p, size_t n) {
-#if defined(_WIN32)
-    return ::VirtualAlloc(p, n, MEM_COMMIT, PAGE_READWRITE) != nullptr;
-#else
-    (void)p; (void)n;
-    return true;
-#endif
-}
-static void xch_decommit(uint8_t* p, size_t n) {
-#if defined(_WIN32)
-    (void)::VirtualFree(p, n, MEM_DECOMMIT);
-#else
-    (void)::madvise(p, n, MADV_DONTNEED);
-#endif
-}
-
-size_t Engine::xch_block_bytes(int b) const { return std::min<size_t>(Xch::BLOCK, xch.bytes - (size_t)b * Xch::BLOCK); }
-
 // The RAM store: the experts of ram_order, in that order, up to `budget` bytes. No slab crosses a block border.
 bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, uint64_t budget) {
     Xch& x = xch;
@@ -50,17 +24,18 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
         in.push_back(g);
     }
     if (in.empty()) return false;
-    x.bytes = (size_t)((off + 4095) & ~4095ull);
-    x.base = xch_reserve(x.bytes);
-    if (!x.base || !xch_commit(x.base, x.bytes)) {
-        std::fprintf(stderr, "[ncx] exchange: cannot allocate %.2f GiB of RAM\n", x.bytes / 1073741824.0);
-#if defined(_WIN32)
-        if (x.base) ::VirtualFree(x.base, 0, MEM_RELEASE);
-#endif
-        x.base = nullptr;
-        x.bytes = 0;
+    int dev = 0;
+    CK(cudaGetDevice(&dev));
+    strata::core::RamBlockStore::Hooks hooks;
+    hooks.fill = [this](int b) { return xch_fill(b); };
+    hooks.pin = [](uint8_t* p, size_t n) { return cudaHostRegister(p, n, cudaHostRegisterDefault) == cudaSuccess || (cudaGetLastError(), false); };
+    hooks.unpin = [](uint8_t* p, size_t) { if (cudaHostUnregister(p) != cudaSuccess) std::fprintf(stderr, "[ncx] RAM store: the card does not release a block\n"); };
+    hooks.on_thread = [dev] { (void)cudaSetDevice(dev); };
+    if (!x.store.open((size_t)off, Xch::BLOCK, std::move(hooks))) {
+        std::fprintf(stderr, "[ncx] exchange: cannot allocate %.2f GiB of RAM\n", off / 1073741824.0);
         return false;
     }
+    uint8_t* const base = x.store.base();
     if (pack.is_gguf && embed_t->synth_idx < 0 && pack.unmap()) { emb_rows = nullptr; emb_at.assign((size_t)VOCAB, -1); }
     std::sort(in.begin(), in.end(), [&](int a, int b) { return pack.experts[(size_t)a].off < pack.experts[(size_t)b].off; });
     const double t0 = now_s();
@@ -71,24 +46,16 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
         th.emplace_back([&]() {
             for (size_t i0; ok && (i0 = next.fetch_add(8)) < in.size();)
                 for (size_t i = i0; i < std::min(i0 + 8, in.size()); ++i)
-                    if (!pack.pread_expert(pack.experts[(size_t)in[i]], x.base + offsets[(size_t)in[i]])) ok = false;
+                    if (!pack.pread_expert(pack.experts[(size_t)in[i]], base + offsets[(size_t)in[i]])) ok = false;
         });
     for (auto& t : th) t.join();
     if (!ok) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
     const double t1 = now_s();
-    const int nb = (int)((x.bytes + Xch::BLOCK - 1) / Xch::BLOCK);
-    x.live.assign((size_t)nb, 1);
-    x.reg.assign((size_t)nb, 0);
-    int bad = 0;
-    for (int b = 0; b < nb; ++b) {
-        x.reg[(size_t)b] = cudaHostRegister(x.base + (size_t)b * Xch::BLOCK, xch_block_bytes(b), cudaHostRegisterDefault) == cudaSuccess;
-        if (!x.reg[(size_t)b]) { (void)cudaGetLastError(); ++bad; }
-    }
-    if (bad) std::fprintf(stderr, "[ncx] exchange: %d of %d RAM blocks could not be page-locked; their copies are slower\n", bad, nb);
+    if (const int bad = x.store.pin_live()) std::fprintf(stderr, "[ncx] exchange: %d of %d RAM blocks could not be page-locked; their copies are slower\n", bad, x.store.count());
     std::fprintf(stderr, "[ncx] exchange: RAM store read in %.1f s, page-locked in %.1f s\n", t1 - t0, now_s() - t1);
     tier.pin_ptr.assign(total_experts, nullptr);
     tier.pin_dev.assign(total_experts, nullptr);
-    for (size_t g = 0; g < total_experts; ++g) if (offsets[g] >= 0) tier.pin_ptr[g] = x.base + offsets[g];
+    for (size_t g = 0; g < total_experts; ++g) if (offsets[g] >= 0) tier.pin_ptr[g] = base + offsets[g];
     tier.pin_bytes = off;
     return true;
 }
@@ -96,17 +63,17 @@ bool Engine::xch_alloc(const std::vector<int>& ram_order, size_t total_experts, 
 void Engine::xch_init(size_t total_experts) {
     Tier& t = tier;
     Xch& x = xch;
-    if (!x.base) return;
+    if (!x.store.base()) return;
     for (size_t g = 0; g < total_experts; ++g) x.sizes.push_back(pack.experts[g].bytes);
     std::sort(x.sizes.begin(), x.sizes.end());
     x.sizes.erase(std::unique(x.sizes.begin(), x.sizes.end()), x.sizes.end());
     const size_t nc = x.sizes.size();
     x.place_of.assign(total_experts, -1);
-    x.blk_places.resize(x.live.size());
+    x.blk_places.resize((size_t)x.store.count());
     for (size_t g = 0; g < total_experts; ++g) {
         if (!t.pin_ptr[g]) continue;
-        const int64_t off = t.pin_ptr[g] - x.base;
-        const int b = (int)(off / (int64_t)Xch::BLOCK);
+        const int64_t off = t.pin_ptr[g] - x.store.base();
+        const int b = x.store.block_of((size_t)off);
         x.place_of[g] = (int)x.places.size();
         x.blk_places[(size_t)b].push_back((int)x.places.size());
         x.places.push_back({(int)g, xch_cls(pack.experts[g].bytes), b, off, 0, 0, 0, -1});
@@ -127,13 +94,14 @@ void Engine::xch_init(size_t total_experts) {
     x.readers.reset(new PPReadPool(12));
     CK(cudaMallocHost(&x.ring, (size_t)Xch::RN * t.slot_bytes));
     for (int i = 0; i < Xch::RN; ++i) CK(cudaEventCreateWithFlags(&x.ring_ev[i], cudaEventDisableTiming));
-    if (const char* v = std::getenv("NCX_RAM_IDLE_S")) x.idle_s = std::max(0, std::atoi(v));
+    const char* idle = std::getenv("NCX_RAM_IDLE_S");
+    x.store.set_idle(idle ? std::atoi(idle) : 0);
     if (const char* v = std::getenv("NCX_RAM_FLOOR_GIB")) x.floor_gib = std::max(0.0, std::atof(v));
     x.on = true;
     size_t only_file = 0, twice = 0;
     for (size_t g = 0; g < total_experts; ++g) { only_file += x.place_of[g] < 0 && t.res[g] < 0; twice += x.place_of[g] >= 0 && t.res[g] >= 0; }
-    std::fprintf(stderr, "[ncx] exchange on: %.2f GiB of RAM in %zu blocks; %zu of %zu experts only in the file, %zu both on the card and in RAM; idle release %d s, RAM floor %.1f GiB\n",
-                 x.bytes / 1073741824.0, x.live.size(), only_file, total_experts, twice, x.idle_s, x.floor_gib);
+    std::fprintf(stderr, "[ncx] exchange on: %.2f GiB of RAM in %d blocks; %zu of %zu experts only in the file, %zu both on the card and in RAM; idle release %d s, RAM floor %.1f GiB\n",
+                 x.store.bytes() / 1073741824.0, x.store.count(), only_file, total_experts, twice, x.store.release_after(), x.floor_gib);
 }
 
 int Engine::xch_cls(uint32_t bytes) const { return (int)(std::lower_bound(xch.sizes.begin(), xch.sizes.end(), bytes) - xch.sizes.begin()); }
@@ -172,7 +140,7 @@ void Engine::xch_own(int p, int g) {  // the place changes hands (g = -1: nobody
     if (q.owner >= 0) { x.place_of[(size_t)q.owner] = -1; tier.pin_ptr[(size_t)q.owner] = nullptr; }
     q.owner = g;
     q.tok = x.tok;
-    if (g >= 0) { x.place_of[(size_t)g] = p; tier.pin_ptr[(size_t)g] = x.base + q.off; }
+    if (g >= 0) { x.place_of[(size_t)g] = p; tier.pin_ptr[(size_t)g] = x.store.base() + q.off; }
 }
 
 int Engine::xch_place(int g) {  // a place for expert g, or -1
@@ -185,7 +153,7 @@ int Engine::xch_place(int g) {  // a place for expert g, or -1
             const int p = v.back();
             v.pop_back();
             const Xch::Place& q = x.places[(size_t)p];
-            if (q.owner < 0 && x.live[(size_t)q.blk]) return p;
+            if (q.owner < 0 && x.store.live(q.blk)) return p;
         }
     }
     for (size_t c = c0; c < nc; ++c) {
@@ -221,7 +189,7 @@ void Engine::xch_save(int g, int slot, int p) {  // slot of the card -> place
     xch_own(p, g);
     Xch::Place& q = x.places[(size_t)p];
     q.seq = seq;
-    CK(cudaMemcpyAsync(x.base + q.off, tier.d_pool + tier.slot_off[(size_t)slot], pack.experts[(size_t)g].bytes, cudaMemcpyDeviceToHost, x.stx));
+    CK(cudaMemcpyAsync(x.store.base() + q.off, tier.d_pool + tier.slot_off[(size_t)slot], pack.experts[(size_t)g].bytes, cudaMemcpyDeviceToHost, x.stx));
     CK(cudaEventRecord(x.ev[i], x.stx));
     x.slot_seq[(size_t)slot] = seq;
     ++x.n_saved;
@@ -287,7 +255,7 @@ void Engine::xch_lists(bool all_cold) {
 void Engine::xch_begin(int rows, const std::vector<int>* moving) {
     Xch& x = xch;
     if (!moving) CK(cudaStreamSynchronize(stc));  // the background promotions of the step before have read their places
-    if (x.after_prefill) { xch_ring_stop(); x.hold = false; x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
+    if (x.after_prefill) { xch_ring_stop(); x.store.resume(); x.after_prefill = false; std::fill(x.miss_now.begin(), x.miss_now.end(), 0); }  // the slots a prefill borrowed were just restored: not misses
     ++x.tok;
     if (moving) for (int g : *moving) if (const int p = x.place_of[(size_t)g]; p >= 0) x.places[(size_t)p].tok = x.tok;
     if ((x.rows += rows) >= 2048) { for (float& v : x.score) v *= 0.5f; x.rows = 0; }
@@ -313,7 +281,7 @@ void Engine::xch_step() {
 
 // A prefill is about to overwrite the borrowed slots: keep their experts in RAM, so that pp_end does not read them from the file.
 void Engine::xch_lend(const std::vector<PPEvict>& ev) {
-    xch.hold = false;  // a long prompt uses every expert several times: the sooner they are in RAM the better
+    xch.store.resume();  // a long prompt uses every expert several times: the sooner they are in RAM the better
     Xch& x = xch;
     if (!x.on) return;
     ++x.tok;
@@ -337,7 +305,7 @@ const uint8_t* Engine::xch_cpu(int g, const std::atomic<int>** left) {
     if (p >= 0) {
         x.places[(size_t)p].tok = x.tok;
         xch_host_wait(x.places[(size_t)p].seq);
-        return x.base + x.places[(size_t)p].off;
+        return x.store.base() + x.places[(size_t)p].off;
     }
     const ncx::Expert& e = pack.experts[(size_t)g];
     Xch::Read& r = x.rd[x.n_rd];
@@ -348,7 +316,7 @@ const uint8_t* Engine::xch_cpu(int g, const std::atomic<int>** left) {
         xch_own(p, g);
         x.places[(size_t)p].rd_tok = x.tok;
         x.places[(size_t)p].rd = x.n_rd;
-        dst = x.base + x.places[(size_t)p].off;
+        dst = x.store.base() + x.places[(size_t)p].off;
         ++x.n_kept;
     } else {
         dst = x.bounce.get() + (size_t)x.n_rd * tier.slot_bytes;
@@ -391,7 +359,7 @@ void Engine::xch_load(int g) {  // file -> place, now (an expert that would only
     const int p = xch_place(g);
     if (p < 0) return;
     xch_host_wait(x.places[(size_t)p].seq);
-    if (!pack.pread_expert(pack.experts[(size_t)g], x.base + x.places[(size_t)p].off)) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
+    if (!pack.pread_expert(pack.experts[(size_t)g], x.store.base() + x.places[(size_t)p].off)) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
     xch_own(p, g);
     ++tier.ssd_reads;
     ++x.n_kept;
@@ -481,27 +449,29 @@ bool Engine::xch_ring_take(int g, int slot, cudaStream_t cs) {  // the copies co
     return true;
 }
 
-// ---- RAM given back to the system ----
+// ---- RAM given back to the system: the store decides when its blocks go and come, here is what they hold ----
+
+bool Engine::xch_fill(int b) {  // a refill thread: the planned experts of a block, from the file
+    Xch& x = xch;
+    for (int p : x.blk_places[(size_t)b]) {
+        const int g = x.plan[(size_t)p];
+        if (g >= 0 && !pack.pread_expert(pack.experts[(size_t)g], x.store.base() + x.places[(size_t)p].off)) return false;
+    }
+    return true;
+}
 
 void Engine::xch_integrate(bool wait) {  // blocks filled in the background join the store (engine thread)
     Xch& x = xch;
-    if (x.fill.empty()) return;
-    if (wait) for (auto& t : x.fill) if (t.joinable()) t.join();
-    if (!wait && x.n_ready.load(std::memory_order_acquire) == 0) return;
-    std::vector<int> ready;
-    { std::lock_guard<std::mutex> lk(x.mu); ready.swap(x.ready); x.n_ready.store(0, std::memory_order_release); }
-    for (int b : ready) {
-        x.live[(size_t)b] = 1;
+    if (!x.store.refilling()) return;
+    for (int b : x.store.take_ready(wait))
         for (int p : x.blk_places[(size_t)b]) {
             const int g = x.plan[(size_t)p];
             if (g >= 0 && x.place_of[(size_t)g] < 0) xch_own(p, g);
             else x.freep[(size_t)x.places[(size_t)p].cls].push_back(p);
         }
-    }
-    if ((x.fill_left -= (int)ready.size()) > 0) return;
-    for (auto& t : x.fill) if (t.joinable()) t.join();
-    x.fill.clear();
-    std::fprintf(stderr, "[ncx] RAM store: filled again %.1f s after the request\n", now_s() - x.t_fill);
+    if (x.store.refilling()) return;
+    if (const int bad = x.store.failed()) std::fprintf(stderr, "[ncx] RAM store: %d blocks could not be filled; their experts are read from the file\n", bad);
+    else std::fprintf(stderr, "[ncx] RAM store: filled again\n");
 }
 
 void Engine::xch_release(int n, const char* why) {  // the n last live blocks go back to the system
@@ -511,18 +481,10 @@ void Engine::xch_release(int n, const char* why) {  // the n last live blocks go
     CK(cudaStreamSynchronize(stc));
     xch_drain();
     const double t0 = now_s();
-    size_t freed = 0;
-    for (int b = (int)x.live.size() - 1; b >= 0 && n > 0; --b) {
-        if (!x.live[(size_t)b]) continue;
-        for (int p : x.blk_places[(size_t)b]) { xch_own(p, -1); x.places[(size_t)p].seq = 0; }
-        uint8_t* q = x.base + (size_t)b * Xch::BLOCK;
-        if (x.reg[(size_t)b]) CK(cudaHostUnregister(q));
-        xch_decommit(q, xch_block_bytes(b));
-        x.reg[(size_t)b] = x.live[(size_t)b] = 0;
-        freed += xch_block_bytes(b);
-        --n;
-    }
-    if (freed) std::fprintf(stderr, "[ncx] RAM store: %.2f GiB given back to the system (%s) in %.2f s\n", freed / 1073741824.0, why, now_s() - t0);
+    int k = n;
+    for (int b = x.store.count(); b-- > 0 && k > 0;)
+        if (x.store.live(b)) { --k; for (int p : x.blk_places[(size_t)b]) { xch_own(p, -1); x.places[(size_t)p].seq = 0; } }
+    if (const size_t freed = x.store.release(n)) std::fprintf(stderr, "[ncx] RAM store: %.2f GiB given back to the system (%s) in %.2f s\n", freed / 1073741824.0, why, now_s() - t0);
 }
 
 void Engine::xch_pressure() {
@@ -532,9 +494,8 @@ void Engine::xch_pressure() {
 
 void Engine::xch_wake() {  // a request arrives: fill the missing blocks in the background, as far as the free RAM allows
     Xch& x = xch;
-    if (!x.on || !x.fill.empty()) return;
-    std::vector<int> blocks;
-    for (size_t b = 0; b < x.live.size(); ++b) if (!x.live[b]) blocks.push_back((int)b);
+    if (!x.on || x.store.refilling()) return;
+    std::vector<int> blocks = x.store.missing();
     if (blocks.empty()) return;
     if (x.floor_gib > 0) {
         const double room = (ncx_host_avail_bytes() / 1073741824.0 - x.floor_gib - 1.0) * 1073741824.0 / Xch::BLOCK;
@@ -552,33 +513,7 @@ void Engine::xch_wake() {  // a request arrives: fill the missing blocks in the 
             const size_t c = (size_t)x.places[(size_t)p].cls;
             x.plan[(size_t)p] = at[c] < want[c].size() ? want[c][at[c]++].second : -1;
         }
-    x.todo_blocks = blocks;
-    x.next_block = 0;
-    x.fill_left = (int)blocks.size();
-    x.t_fill = now_s();
-    x.hold = true;
-    int dev = 0;
-    CK(cudaGetDevice(&dev));
-    for (int k = 0; k < 16; ++k)
-        x.fill.emplace_back([this, dev]() {
-            Xch& x = xch;
-            (void)cudaSetDevice(dev);
-            while (x.hold.load(std::memory_order_relaxed) && now_s() - x.t_fill < 1.0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            for (;;) {
-                const size_t i = x.next_block.fetch_add(1);
-                if (i >= x.todo_blocks.size()) return;
-                const int b = x.todo_blocks[i];
-                uint8_t* q = x.base + (size_t)b * Xch::BLOCK;
-                if (!xch_commit(q, xch_block_bytes(b))) { std::fprintf(stderr, "[ncx] exchange: out of memory\n"); std::exit(8); }
-                for (int p : x.blk_places[(size_t)b]) {
-                    const int g = x.plan[(size_t)p];
-                    if (g >= 0 && !pack.pread_expert(pack.experts[(size_t)g], x.base + x.places[(size_t)p].off)) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
-                }
-                x.reg[(size_t)b] = cudaHostRegister(q, xch_block_bytes(b), cudaHostRegisterDefault) == cudaSuccess;
-                { std::lock_guard<std::mutex> lk(x.mu); x.ready.push_back(b); }
-                x.n_ready.fetch_add(1, std::memory_order_release);
-            }
-        });
+    x.store.refill(16, std::chrono::milliseconds(1000), (int)blocks.size());  // the prompt reads its own experts first
 }
 
 // NCX_EXCHANGE_CHECK=1: at the end of a request every slab in RAM and on the card is compared with the file
@@ -602,8 +537,8 @@ void Engine::xch_check() {
                 const Xch::Place& q = x.places[p];
                 if (q.owner < 0) continue;
                 const ncx::Expert& e = pack.experts[(size_t)q.owner];
-                const bool idx_ok = x.live[(size_t)q.blk] && x.place_of[(size_t)q.owner] == (int)p && t.pin_ptr[(size_t)q.owner] == x.base + q.off;
-                if (!idx_ok || !pack.pread_expert(e, f.data()) || std::memcmp(f.data(), x.base + q.off, e.bytes) != 0) ++bad_ram;
+                const bool idx_ok = x.store.live(q.blk) && x.place_of[(size_t)q.owner] == (int)p && t.pin_ptr[(size_t)q.owner] == x.store.base() + q.off;
+                if (!idx_ok || !pack.pread_expert(e, f.data()) || std::memcmp(f.data(), x.store.base() + q.off, e.bytes) != 0) ++bad_ram;
                 ++n_ram;
             }
         });

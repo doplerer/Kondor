@@ -261,6 +261,7 @@ static double ncx_host_avail_bytes() {
     return avail;
 }
 #endif
+#include "strata/core/ram_block_store.hpp"  // after windows.h above and its PASCAL macro
 
 // cudaMemGetInfo, made right for unified memory (nc-spark lane). On the GB10 (DGX Spark) the GPU's "free" memory is the system's
 // MemFree: the page cache of the pack just read (47 GiB) counts as used, so the planner saw 54 of 122 GiB, picked a 20 GiB expert
@@ -607,9 +608,6 @@ struct Xch {
     struct Todo { float rank; int slot, g; uint64_t last; };
     struct Read { PPReadPool::Job a, b; std::atomic<int> left{0}; int g = -1; };
     bool on = false, after_prefill = true, decode = false;
-    uint8_t* base = nullptr;             // the store: one address range, committed and registered per block
-    size_t bytes = 0;
-    std::vector<char> live, reg;         // per block
     std::vector<std::vector<int>> blk_places;
     std::vector<uint32_t> sizes;         // the slab sizes, ascending
     std::vector<Place> places;
@@ -643,17 +641,9 @@ struct Xch {
     std::vector<int> ring_want;
     size_t ring_next = 0;
     std::unique_ptr<PPReadPool> readers;
-    // blocks given back and filled again
-    int idle_s = 0;
-    double floor_gib = 0, t_fill = 0;
-    std::vector<int> plan, todo_blocks, ready;
-    std::vector<std::thread> fill;
-    std::atomic<size_t> next_block{0};
-    std::atomic<int> n_ready{0};
-    std::atomic<bool> hold{false};       // the prompt reads its own experts first: the fill waits for its end, one second at most
-    int fill_left = 0;
-    std::mutex mu;
-    ~Xch() { for (auto& t : fill) if (t.joinable()) t.join(); }
+    double floor_gib = 0;                // NCX_RAM_FLOOR_GIB: free RAM below which a part of the store goes back
+    std::vector<int> plan;               // place -> the expert a refill reads into it (-1 none)
+    strata::core::RamBlockStore store;   // the RAM, in blocks that go back to the system after a pause.  Last: it goes first
 };
 
 static bool parse_kv_type_str(const char* v, NcKvType& out) {
@@ -1102,7 +1092,6 @@ struct Engine {
     struct PPEvict { int slot; int g; uint64_t last; };
     std::vector<PPEvict> pp_ev;
     Xch xch;
-    size_t xch_block_bytes(int b) const;
     bool xch_alloc(const std::vector<int>& ram_order, size_t total_experts, uint64_t budget);
     void xch_init(size_t total_experts);
     int xch_cls(uint32_t bytes) const;
@@ -1125,11 +1114,11 @@ struct Engine {
     bool xch_ring_take(int g, int slot, cudaStream_t cs);
     void xch_ring_stop();
     void xch_load(int g);
+    bool xch_fill(int b);
     void xch_integrate(bool wait = false);
     void xch_release(int n, const char* why);
     void xch_pressure();
     void xch_wake();
-    bool xch_released() const { return std::find(xch.live.begin(), xch.live.end(), 1) == xch.live.end(); }
     void xch_check();
     uint8_t* pp_arena = nullptr;
     double pp_t_begin = 0, pp_t_end = 0;
@@ -5799,7 +5788,7 @@ void Engine::setup_experts() {
     const uint64_t n4_local = peer ? (n4 > peer->shard_bytes(1) ? n4 - peer->shard_bytes(1) : 0) : n4;
     {
         double pageable_gib = 0.0;
-        if (xch.base) {  // one store holds all the RAM copies
+        if (xch.store.base()) {  // one store holds all the RAM copies
         } else if (const char* v = std::getenv("NCX_PAGEABLE_RAM_GIB")) {
             pageable_gib = std::atof(v);
         } else if (tier.pin_bytes < n4_local && ram_gib != 0.0) {
@@ -5913,7 +5902,7 @@ void Engine::setup_experts() {
                         j.w2off = h_tab_meta[(size_t)g].w2off;
                         j.c1 = h_tab_meta[(size_t)g].c1;
                         j.c2 = h_tab_meta[(size_t)g].c2;
-                        j.flags = h_tab_meta[(size_t)g].flags | (xch.base ? 0 : ncx::NCX_CPUX_FLAG_IMMUTABLE_W1);  // the RAM store puts other experts at the same address
+                        j.flags = h_tab_meta[(size_t)g].flags | (xch.store.base() ? 0 : ncx::NCX_CPUX_FLAG_IMMUTABLE_W1);  // the RAM store puts other experts at the same address
                         j.z = zt.data() + (size_t)k * LAT;
                         j.zh = nullptr;
                         j.y = yt.data() + (size_t)k * LAT;
@@ -8885,7 +8874,7 @@ void Engine::run_moe_pool(Layer& l, int T, int phase) {
                 j.w2off = h_tab_meta[(size_t)g].w2off;
                 j.c1 = h_tab_meta[(size_t)g].c1;
                 j.c2 = h_tab_meta[(size_t)g].c2;
-                j.flags = h_tab_meta[(size_t)g].flags | (xch.base ? 0 : ncx::NCX_CPUX_FLAG_IMMUTABLE_W1);  // the RAM store puts other experts at the same address
+                j.flags = h_tab_meta[(size_t)g].flags | (xch.store.base() ? 0 : ncx::NCX_CPUX_FLAG_IMMUTABLE_W1);  // the RAM store puts other experts at the same address
                 j.z = h_zf.data() + (size_t)(p / TOPK) * LAT;
                 j.zh = nullptr;
                 j.y = ((cpu_mapped && T <= 8) ? h_ycpu_m : h_ycpu_ptr()) + cjobs.size() * LAT;

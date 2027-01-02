@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -96,11 +97,11 @@ public:
     /// How long to wait for work before release(); 0: nothing to give back, or never.
     int release_after() const { return idle_s_ > 0 && (refilling() || live_bytes() > 0) ? idle_s_ : 0; }
 
-    /// Gives every block back to the system; returns the bytes.  The caller has taken its data out of the blocks (take_ready(.., true)
+    /// Gives the last `most` live blocks back to the system, all by default; returns the bytes.  The caller has taken its data out of the blocks (take_ready(.., true)
     /// first) and no thread and no card reads them.
-    size_t release() {
+    size_t release(int most = INT_MAX) {
         size_t n = 0;
-        for (int b = count(); b-- > 0;) n += drop(b);
+        for (int b = count(); b-- > 0 && most > 0;) if (live(b)) { n += drop(b); --most; }
         return n;
     }
 
@@ -110,11 +111,12 @@ public:
         return v;
     }
     bool refilling() const { return !threads_.empty(); }
-    /// Fills the missing blocks in the background.  The threads start at resume(), or after `hold`: a request that reads from the same
+    /// Fills the first `most` missing blocks in the background.  The threads start at resume(), or after `hold`: a request that reads from the same
     /// drive goes first.  False: nothing is missing, or a refill is running.
-    bool refill(int threads, std::chrono::milliseconds hold = std::chrono::milliseconds(0)) {
+    bool refill(int threads, std::chrono::milliseconds hold = std::chrono::milliseconds(0), int most = INT_MAX) {
         if (!base_ || refilling()) return false;
         todo_ = missing();
+        if (todo_.size() > (size_t)std::max(0, most)) todo_.resize((size_t)std::max(0, most));
         if (todo_.empty()) return false;
         next_ = 0;
         pending_ = (int)todo_.size();

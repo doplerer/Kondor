@@ -87,6 +87,15 @@ int main() {
         e.can_pin = true;
         CHECK(e.store.pin_live() == 0 && e.pinned.size() == 6);
     }
+    {   // a part of the store: the last live blocks go, the first missing ones come back
+        Engine e;
+        CHECK(e.open() && e.store.pin_live() == 0);
+        CHECK(e.store.release(0) == 0 && e.store.release(2) == BLOCK + 16384 && e.store.missing() == (std::vector<int>{4, 5}) && e.pinned.size() == 4);
+        CHECK(e.store.release(1) == BLOCK && e.store.missing() == (std::vector<int>{3, 4, 5}));
+        CHECK(!e.store.refill(2, 0ms, 0) && e.store.refill(2, 0ms, 2) && e.store.take_ready(true).size() == 2);
+        CHECK(e.store.missing() == std::vector<int>{5} && e.filled(0) && e.filled(3) && e.filled(4) && e.pinned.size() == 5);
+        CHECK(e.store.refill(2, 0ms, 99) && e.store.take_ready(true).size() == 1 && e.store.missing().empty());
+    }
     {   // the refill waits for resume(), or for its time; what is not taken is not live
         Engine e;
         CHECK(e.open() && e.store.release() > 0 && e.store.refill(2, 60s));

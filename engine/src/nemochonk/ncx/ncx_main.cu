@@ -1594,7 +1594,7 @@ struct Engine {
                               std::string& err, const std::function<bool()>& cancel_fn = {}, VisionElasticScope* batch_scope = nullptr);
     int cpu_threads = -1, cpu_admit = 3;
     static constexpr int CPU_SHORT_MAX_T = 128;
-    static constexpr size_t CPU_SHORT_JOBS_PER_TOKEN = 4;  // half of the experts of each token at most
+    static constexpr size_t CPU_SHORT_JOBS_PER_TOKEN = 4;  // room for 4 of the 10 experts of each token
     int cpu_short_max_t = [] { const char* v = std::getenv("NCX_CPU_SHORT_T"); return v ? std::max(0, std::min(4096, std::atoi(v))) : CPU_SHORT_MAX_T; }();
     size_t cpu_jobs_cap = 8 * TOPK;
     double cpu_short_job_s = 0.0;      // measured amortized CPU wall seconds per 1-token expert in batch mode

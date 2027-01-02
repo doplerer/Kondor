@@ -49,6 +49,7 @@
 #if defined(NCX_DFLASH2)
 #include "ncx_dflash2.hpp"
 #include "strata/core/dflash2.hpp"
+#include "strata/kernels/draft_rank.hpp"
 #endif
 #include "nc_pdl.cuh"
 #if defined(_WIN32) && !defined(STRATA_USE_HIP)

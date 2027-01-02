@@ -5,6 +5,8 @@
 struct Engine::Dflash2 {
     static constexpr int WINDOW = 2048, TYPE_IQ4_XS = 23;
     strata::core::Dflash2Drafter d;
+    strata::kernels::DraftRankHead* rank = nullptr;  // a cheaper head for the drafts (strata/core/draft_rank.hpp); NCX_DRAFT_RANK=0: the head of the trunk
+    static bool rank_on() { const char* v = std::getenv("NCX_DRAFT_RANK"); return !(v && std::atoi(v) == 0); }
     float* d_taps = nullptr;      // [WINDOW, taps, H] the last rows of the last pass
     float* h_anchor = nullptr;    // [H] mapped: the embedding of the token to draft from
     float* d_mask = nullptr;      // [7, H] the embedding of the mask token
@@ -25,7 +27,7 @@ bool Engine::dflash2_fits(const std::string& model) {
 double Engine::dflash2_plan_gib(const std::string& path) {
     std::error_code ec;
     const auto n = std::filesystem::file_size(path, ec);
-    return ec ? 0.0 : ((double)n + (double)Dflash2::WINDOW * 5 * H * 4) / 1073741824.0 + 0.04;
+    return ec ? 0.0 : ((double)n + (double)Dflash2::WINDOW * 5 * H * 4) / 1073741824.0 + 0.04 + (Dflash2::rank_on() ? (double)strata::core::draft_rank::bytes(H, VOCAB) / 1073741824.0 : 0.0);
 }
 
 bool Engine::load_dflash2(const std::string& path) {
@@ -55,7 +57,11 @@ bool Engine::load_dflash2(const std::string& path) {
         cudaMemcpyAsync(out + H, masks, (size_t)7 * H * 4, cudaMemcpyDeviceToDevice, cs);
     };
     if (!f->d.bind_raw(embed, lm_head.raw, Dflash2::TYPE_IQ4_XS, VOCAB, {}, err)) return fail(err.c_str());
-    if (lm_head.lay) {  // the same product as in the trunk, several times faster than the Core's for this format
+    if (Dflash2::rank_on()) f->rank = strata::kernels::draft_rank_create(Dflash2::TYPE_IQ4_XS, lm_head.raw, H, VOCAB, st);
+    if (f->rank) {
+        f->d.set_head([h = f->rank](const float* x, int rows, float* logits, cudaStream_t cs) { strata::kernels::draft_rank_logits(h, x, rows, logits, cs); });
+        std::fprintf(stderr, "[ncx] DFlash2: the head is ranked with one bit per weight (%.0f MiB of VRAM)\n", strata::core::draft_rank::bytes(H, VOCAB) / 1048576.0);
+    } else if (lm_head.lay) {  // the same product as in the trunk, several times faster than the Core's for this format
         ncx::c2::trunk_scratch(f->d.stream());  // not while a graph is being recorded
         f->d.set_head([w = lm_head.c2mat()](const float* x, int rows, float* logits, cudaStream_t cs) { ncx::c2::launch_lin(w, ncx::c2::Act(x), rows, logits, cs); });
     }

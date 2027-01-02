@@ -23,6 +23,7 @@
 #undef PASCAL  // the header pulls in windows.h, see the note below
 #endif
 #endif
+#include "strata/core/prompt_checkpoint_grid.hpp"
 #include "strata/core/serve_stop_bound.hpp"
 #include "ncx_arch.hpp"
 #include "ncx_prefill_clamp.hpp"

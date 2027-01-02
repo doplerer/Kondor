@@ -1520,11 +1520,10 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         int share_at = -1;
 #if __cplusplus >= 202002L
         if (prefix_cache && sessions) {
-            size_t k = std::min(sessions->shared(), ids.size());
-            k = (size_t)(std::find(ids.begin(), ids.begin() + (long)k, 10) - ids.begin());  // before the first image
-            for (size_t j = k; j > 0 && k - j < 256; --j)
-                if (ids[j - 1] < 1000) { k = j; break; }  // after a control token: two messages may open with the same words
-            if (k >= 1024 && k <= 32768 && k >= chosen_pc + 1024 && k + 4 <= ids.size()) share_at = (int)k;
+            size_t common = std::min(sessions->shared(), ids.size());
+            common = (size_t)(std::find(ids.begin(), ids.begin() + (long)common, 10) - ids.begin());  // before the first image
+            const int64_t cut = strata::core::shared_start_checkpoint((int64_t)common, (int64_t)chosen_pc, (int64_t)ids.size(), [&](int64_t i) { return ids[(size_t)i] < 1000; });
+            if (cut <= 32768) share_at = (int)cut;  // parked on its own, so a longer one would take the room of whole conversations
         }
 #endif
         std::vector<NcxImgSig> new_live_imgs;

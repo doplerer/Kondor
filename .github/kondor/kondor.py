@@ -31,7 +31,7 @@ CUBLAS = ("https://files.pythonhosted.org/packages/f3/91/bda39230b7a4c102bb724c2
           401887280, "5f7a90456b1392db60e28719547ba6e00696bfa81304b6887cf287f9edf2c1d7")
 DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")
 NAME = "mistral-5-nano"
-NEEDS = 37  # GB that Windows has to promise: measured with the settings below
+NEEDS = 41  # GB that Windows has to promise: 22 for the card, 13 for the experts in RAM and the 6 that the engine leaves free
 ENGINE = "strata-nemochonk.exe"  # Strata's server knows the engine by this name
 # The settings of the benchmarks: a 24 GB card and 32 GB of RAM. An environment variable that is already set wins.
 SETTINGS = {
@@ -107,7 +107,7 @@ def promised_memory():
 
 
 def check_promised_memory():
-    """Kondor fills the card and 13 GB of RAM, and Windows counts both: 37 GB. Without that room the model may not open, or close later."""
+    """Windows counts the card too. Without room for everything the engine keeps fewer experts in RAM, and only says so in its log."""
     try:
         free = promised_memory() / 2**30
     except (OSError, ValueError, IndexError):
@@ -115,7 +115,7 @@ def check_promised_memory():
     if free < NEEDS:
         import psutil
         size = -(-(psutil.swap_memory().total / 2**30 + NEEDS - free + 2) // 4) * 4  # with 2 GB to spare, in steps of 4
-        say(f"Note: Windows can only promise {free:.0f} GB more of memory, and Kondor needs about {NEEDS}. It may not open, or close by itself.\n"
+        say(f"Note: Windows can only promise {free:.0f} GB more of memory, and Kondor needs about {NEEDS}. It will use less RAM and write more slowly.\n"
             "  Close other programs, or make the page file larger: press Windows + R and open  SystemPropertiesPerformance  > Advanced > Virtual memory > Change.\n"
             f"  There, choose Custom size, {size * 1024:.0f} MB in both boxes, press Set, and restart the PC. It takes that room on the disk.")
 

@@ -16,7 +16,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
-| With a new message of 130 to 2,048 tokens, such as a file or the output of a command, the answer waited for experts to reach the card | The processor computes part of them meanwhile | first word, 1,000 tokens: 447 → **327 ms** | Strata (the sharing), doplerer | next version |
+| With a new message of 130 to 2,048 tokens, such as a file or the output of a command, the answer waited for experts to reach the card | The processor computes part of them meanwhile. It also helps when a file is rewritten, which goes in steps of up to 256 tokens | first word, 1,000 tokens: 447 → **327 ms**. Rewriting: 799 → **1,119 tok/s** | Strata (the sharing), doplerer | 1.4.0 |
 | A long prompt was read below what the card can do | Fast kernels for these model files | 2,899 → **4,550–4,950 tok/s** with 128,000 tokens | Makdok, mlg583 | 1.0.0 |
 | Reading slowed down past 262,144 tokens | Fast path up to 524,288 | 2,110 → **3,720 tok/s** with 383,000 tokens | doplerer | 1.0.0 |
 
@@ -24,6 +24,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| Each word of the DFlash2 drafts was chosen by computing the whole vocabulary | One bit per weight leaves the best 512 words, and only those are computed | 0.76 → **0.28 ms** per step, about 2 % faster writing | Straull (the idea), doplerer | 1.4.0 |
 | The drafts guessed few words, so each step wrote about two | A better drafter, DFlash2, which needs half the memory of the earlier one. Kondor downloads it and prepares it | 196 → **238 tok/s**, 2.0 → 2.9 words per step | RedHatAI (the drafter), Z Lab (the method), doplerer | 1.3.0 |
 | The chosen word waited behind the experts that were on their way to the card | The card writes it to RAM directly | 0.78 → **0.20 ms** per step | doplerer | 1.3.0 |
 | Steps of 5 to 8 words did not fit in the fast path | They do | checking 8 words, 28 → **14 ms** | Makdok (the path), doplerer | 1.3.0 |
@@ -38,10 +39,10 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
+| With 32 GB of RAM and a small page file, the usual one of Windows, the engine kept few experts in RAM without saying so | Counts what Windows can still make that file grow. If it is not enough, `Kondor.bat` says so before loading, and how to fix it | 87 → **188 tok/s**, simulated here | gfx1245 (the idea), doplerer | 1.4.0 |
 | Since 1.2.0, a long chat that went back to an earlier point filled the card more than it should | The experts get back only the memory that the chat does not need | 23.8 → **23.0 GB** used, going back from 160,000 tokens to 130,000. Until the chat grows again, it writes about 6 % slower: 166 → 156 tok/s | reported by VladFlorinIlie; doplerer | 1.2.1 |
 | Kondor 1.0.0 closed at the first message on processors with AVX2 but neither AVX-512 nor AVX-VNNI (such as Ryzen 3000 and 5000, or Intel Core of the 10th generation and older) | Waits for each reading before using it | closed → **works** | doplerer | 1.1.0 |
 | Experts were stored twice, on the card and in RAM | One copy of each, and the RAM is given back after 5 idle minutes | 19.7 → **15.1 GB**, 2 GB idle | Lokza, doplerer | 1.0.0 |
-| With 32 GB of RAM and a small page file, the usual one of Windows, the engine kept few experts in RAM without saying so | Counts what Windows can still make that file grow. If it is not enough, `Kondor.bat` says so before loading, and how to fix it | 87 → **188 tok/s**, simulated here | gfx1245 (the idea), doplerer | next version |
 | Windows read the SSD at half speed | Closes the model file before reading from it | 3.7 → **7 GB/s** | doplerer | 1.0.0 |
 | Changing between two versions of a model, such as the official one and Heretic (uncensored), loaded everything again | Loads only the parts that differ | 18 → **1 s** | doplerer | 1.0.0 |
 
@@ -49,7 +50,7 @@ Each figure was measured on the same PC (RTX 3090, 32 GB of RAM, Windows 11) whe
 
 | The problem | What Kondor does | Before → after | By | Since |
 |---|---|---:|---|---|
-| Without thinking, each new message in a chat with pictures read its last part again, up to 4,096 tokens | Goes on from the end of the last message | 0.47 → **0.22 s** for a short answer, 25,000 tokens | Burntgogi, doplerer | next version |
+| Without thinking, each new message in a chat with pictures read its last part again, up to 4,096 tokens | Goes on from the end of the last message | 0.47 → **0.22 s** for a short answer, 25,000 tokens | Burntgogi, doplerer | 1.4.0 |
 | The processor took half a minute to read a picture | The card reads it, with space lent by the experts | 29.6 → **4.7 s** | Niko1221, doplerer | 1.0.0 |
 
 ## Already in Strata
